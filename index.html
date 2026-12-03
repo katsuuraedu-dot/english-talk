@@ -79,7 +79,7 @@
 
   <script>
     // ★★ ここを自分のGASウェブアプリのURL（…/exec）に書き換える ★★
-    const GAS_URL = "https://script.google.com/macros/s/AKfycbzajobcr4m-YdKNQKEuN-Ny2vC2n9wPObgLAqwtTeI99QM0hh-rc1lRdnL8_hsfzUnYrw/exec";
+    const GAS_URL = "https://script.google.com/macros/s/ここを書き換える/exec";
 
     let history = "";
     let studentInfo = "";
@@ -226,6 +226,14 @@
       chat.scrollTop = chat.scrollHeight;
     }
 
+    // 返答のうち日本語を含まない行（＝英語の部分）をすべてつなげる。2行目以降の英文も読み上げる
+    function englishOnly(text) {
+      return text.split('\n')
+        .map(function (l) { return l.replace(/[*#`]/g, '').trim(); })
+        .filter(function (l) { return l && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(l); })
+        .join(' ');
+    }
+
     // ---------- 読み上げ ----------
     let enVoice = null;
     const BAD_VOICES = /Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Kathy|Princess|Ralph|Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley/i;
@@ -291,7 +299,7 @@
         setStatus("このブラウザは読み上げに対応していません。");
         return;
       }
-      const englishPart = text.split('\n')[0].replace(/[*#`]/g, '').trim();
+      const englishPart = englishOnly(text);
       if (!englishPart) return;
 
       const ss = window.speechSynthesis;
