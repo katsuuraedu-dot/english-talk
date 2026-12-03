@@ -57,6 +57,15 @@
       <label><input id="autoSpeakToggle" type="checkbox" checked> 返答が届いたら自動で読み上げる</label>
       <button type="button" class="stop-btn" onclick="stopSpeaking()">読み上げ停止</button>
     </div>
+    <div class="speech-bar">
+      <label><input id="confirmToggle" type="checkbox" checked> 聞き取り結果を確認してから送る</label>
+    </div>
+    <div class="speech-bar">
+      <label style="flex:1;">声：
+        <select id="voiceSelect" style="width:auto; max-width:230px; padding:6px; font-size:14px;"></select>
+      </label>
+      <button type="button" class="stop-btn" onclick="testVoice()">試し聞き</button>
+    </div>
     <div id="chat">
       <div class="msg ai">Hello! Let's talk in English! Press the blue button and speak.</div>
     </div>
@@ -70,7 +79,7 @@
 
   <script>
     // ★★ ここを自分のGASウェブアプリのURL（…/exec）に書き換える ★★
-    const GAS_URL = "https://script.google.com/macros/s/AKfycbzajobcr4m-YdKNQKEuN-Ny2vC2n9wPObgLAqwtTeI99QM0hh-rc1lRdnL8_hsfzUnYrw/exec";
+    const GAS_URL = "https://script.google.com/macros/s/ここを書き換える/exec";
 
     let history = "";
     let studentInfo = "";
@@ -119,7 +128,15 @@
 
       rec.onresult = function (event) {
         gotResult = true;
-        processUserMessage(event.results[0][0].transcript);
+        const heard = event.results[0][0].transcript;
+        if (document.getElementById('confirmToggle').checked) {
+          // 入力欄に入れて、直してから送信できるようにする
+          document.getElementById('textInput').value = heard;
+          setStatus("聞き取り結果：「" + heard + "」 まちがっていたら直して［送信］を押してね。");
+          resetBtn();
+        } else {
+          processUserMessage(heard);
+        }
       };
       rec.onerror = function (event) {
         // event.error の中身が原因のヒントになる
@@ -211,17 +228,45 @@
 
     // ---------- 読み上げ ----------
     let enVoice = null;
+    const BAD_VOICES = /Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Kathy|Princess|Ralph|Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley/i;
+    const GOOD_VOICES = /Samantha|Ava|Zoe|Allison|Nicky|Evan|Nathan|Tom|Susan|Joelle|Noelle|Aaron|Google US English/i;
+
+    function voiceScore(v) {
+      let sc = 0;
+      if (/Premium/i.test(v.name)) sc += 6;
+      if (/Enhanced|Siri/i.test(v.name)) sc += 4;
+      if (GOOD_VOICES.test(v.name)) sc += 2;
+      if (v.lang === 'en-US') sc += 1;
+      if (BAD_VOICES.test(v.name)) sc -= 10;
+      return sc;
+    }
+    function savedVoiceName() { try { return localStorage.getItem('voiceName') || ""; } catch (e) { return ""; } }
+
     function loadVoice() {
       if (!('speechSynthesis' in window)) return;
-      const voices = window.speechSynthesis.getVoices();
-      enVoice = voices.find(function (v) { return v.lang === 'en-US'; })
-             || voices.find(function (v) { return v.lang && v.lang.toLowerCase().startsWith('en'); })
-             || null;
+      const all = window.speechSynthesis.getVoices().filter(function (v) { return v.lang && v.lang.toLowerCase().startsWith('en'); });
+      all.sort(function (a, b) { return voiceScore(b) - voiceScore(a); });
+      const sel = document.getElementById('voiceSelect');
+      sel.innerHTML = "";
+      all.forEach(function (v) {
+        const o = document.createElement('option');
+        o.value = v.name;
+        o.textContent = v.name + " (" + v.lang + ")";
+        sel.appendChild(o);
+      });
+      const saved = savedVoiceName();
+      if (saved && all.some(function (v) { return v.name === saved; })) sel.value = saved;
+      enVoice = all.find(function (v) { return v.name === sel.value; }) || all[0] || null;
+      sel.onchange = function () {
+        try { localStorage.setItem('voiceName', sel.value); } catch (e) {}
+        enVoice = all.find(function (v) { return v.name === sel.value; }) || null;
+      };
     }
     if ('speechSynthesis' in window) {
       loadVoice();
       window.speechSynthesis.onvoiceschanged = loadVoice;
     }
+    function testVoice() { unlockSpeech(); speakText("Hello! Nice to meet you. How are you today?"); }
 
     // iPad対策：ボタンを押した操作の中で、無音の発話を1回だけ流して音声を有効化する
     let unlocked = false;
