@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI英会話レッスン</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; max-width: 650px; margin: 15px auto; padding: 15px; background: #f0f4f8; }
+    h2 { text-align: center; color: #1a73e8; margin-top: 0; }
+    .card { background: #fff; border-radius: 12px; padding: 20px; border: 1px solid #d0d7de; }
+    .form-group { margin-bottom: 15px; }
+    label { display: block; font-weight: bold; margin-bottom: 5px; }
+    select, input[type="text"] { width: 100%; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+    #chat { background: #fff; border-radius: 12px; padding: 15px; height: 340px; overflow-y: auto; border: 1px solid #d0d7de; margin-bottom: 12px; }
+    .msg { margin: 10px 0; padding: 10px 14px; border-radius: 10px; line-height: 1.5; white-space: pre-wrap; max-width: 85%; }
+    .user { background: #d2e3fc; margin-left: auto; }
+    .ai { background: #f1f3f4; margin-right: auto; }
+    .play { display: inline-block; margin-top: 6px; padding: 4px 12px; font-size: 14px; border: 1px solid #dadce0; border-radius: 14px; background: #fff; cursor: pointer; }
+    button.primary { width: 100%; padding: 14px; font-size: 18px; font-weight: bold; background: #1a73e8; color: white; border: none; border-radius: 8px; cursor: pointer; }
+    button.primary:disabled { background: #9aa0a6; }
+    .text-box { display: flex; gap: 6px; margin-top: 8px; }
+    button.send { padding: 10px 18px; font-size: 16px; background: #34a853; color: white; border: none; border-radius: 6px; cursor: pointer; }
+    .speech-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 14px; }
+    .speech-bar label { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 0; font-weight: normal; }
+    button.stop-btn { padding: 6px 12px; font-size: 13px; background: #e8eaed; color: #202124; border: 1px solid #dadce0; border-radius: 6px; }
+    #status { font-size: 13px; color: #b3261e; min-height: 18px; margin: 4px 0; }
+    #frameWarn { background: #fff3cd; border: 1px solid #ffe08a; padding: 10px; border-radius: 8px; font-size: 13px; margin-bottom: 10px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <h2>AI English Talk</h2>
+  <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
+
+  <div id="setupScreen" class="card">
+    <div class="form-group">
+      <label>クラス</label>
+      <select id="classSelect">
+        <option value="1組">1組</option><option value="2組">2組</option>
+        <option value="3組">3組</option><option value="4組">4組</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>出席番号・ニックネーム（例：15番 たろう）</label>
+      <input type="text" id="nameInput" placeholder="例：15番 たろう">
+    </div>
+    <div class="form-group">
+      <label>今日の合言葉（黒板を見て入力）</label>
+      <input type="text" id="passInput" placeholder="合言葉を入力">
+    </div>
+    <button class="primary" onclick="startLesson()">英会話をはじめる</button>
+  </div>
+
+  <div id="chatScreen" class="hidden">
+    <div id="userLabel" style="font-size: 14px; color: #555; margin-bottom: 6px;"></div>
+    <div class="speech-bar">
+      <label><input id="autoSpeakToggle" type="checkbox" checked> 返答が届いたら自動で読み上げる</label>
+      <button type="button" class="stop-btn" onclick="stopSpeaking()">読み上げ停止</button>
+    </div>
+    <div id="chat">
+      <div class="msg ai">Hello! Let's talk in English! Press the blue button and speak.</div>
+    </div>
+    <div id="status"></div>
+    <button id="micBtn" class="primary" onclick="startListening()">🎤 押して英語で話す</button>
+    <div class="text-box">
+      <input type="text" id="textInput" placeholder="声が出せない時はここに英語を入力..." onkeypress="if(event.key==='Enter') sendText()">
+      <button class="send" onclick="sendText()">送信</button>
+    </div>
+  </div>
+
+  <script>
+    // ★★ ここを自分のGASウェブアプリのURL（…/exec）に書き換える ★★
+    const GAS_URL = "https://script.google.com/macros/s/ここを書き換える/exec";
+
+    let history = "";
+    let studentInfo = "";
+    let passCode = "";
+    let currentUtterances = [];
+
+    function setStatus(msg) { document.getElementById('status').innerText = msg || ""; }
+
+    // iframeの中だとマイクが使えないので警告を出す
+    if (window.self !== window.top) {
+      document.getElementById('frameWarn').classList.remove('hidden');
+    }
+
+    function startLesson() {
+      const cls = document.getElementById('classSelect').value;
+      const name = document.getElementById('nameInput').value.trim();
+      const pass = document.getElementById('passInput').value.trim();
+      if (!name || !pass) {
+        alert("出席番号・ニックネームと合言葉を両方入力してください。");
+        return;
+      }
+      studentInfo = cls + "_" + name;
+      passCode = pass;
+      document.getElementById('userLabel').innerText = "参加者：" + cls + " " + name;
+      document.getElementById('setupScreen').classList.add('hidden');
+      document.getElementById('chatScreen').classList.remove('hidden');
+      unlockSpeech();   // ボタンを押した操作の中で音声を有効化（iPad対策）
+    }
+
+    // ---------- 音声認識 ----------
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    function startListening() {
+      unlockSpeech();
+      setStatus("");
+      if (!SR) {
+        alert("このブラウザは音声認識に対応していません。下の入力欄（キーボードのマイクキー）を使ってください。");
+        return;
+      }
+      // iPad対策：押すたびに新しいオブジェクトを作る
+      const rec = new SR();
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      rec.continuous = false;
+      let gotResult = false;
+
+      rec.onresult = function (event) {
+        gotResult = true;
+        processUserMessage(event.results[0][0].transcript);
+      };
+      rec.onerror = function (event) {
+        // event.error の中身が原因のヒントになる
+        let hint = "";
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          hint = "マイクまたは音声認識が許可されていません。iPadの「設定」→「一般」→「キーボード」→「音声入力」をオンにし、SafariのマイクをOKにしてください。";
+        } else if (event.error === 'no-speech') {
+          hint = "声が聞こえませんでした。もう一度話してください。";
+        } else if (event.error === 'network') {
+          hint = "音声認識のネットワークエラーです。";
+        }
+        setStatus("音声認識エラー(" + event.error + ") " + hint);
+        resetBtn();
+      };
+      rec.onend = function () {
+        if (!gotResult) resetBtn();   // 何も起きずに終わったときボタンが固まらないように
+      };
+
+      const btn = document.getElementById('micBtn');
+      btn.disabled = true;
+      btn.innerText = "👂 聞いています（英語で話してください）...";
+      try {
+        rec.start();
+      } catch (e) {
+        setStatus("音声認識を開始できません: " + e.message);
+        resetBtn();
+      }
+    }
+
+    function sendText() {
+      const input = document.getElementById('textInput');
+      const text = input.value.trim();
+      if (!text) return;
+      unlockSpeech();
+      input.value = "";
+      processUserMessage(text);
+    }
+
+    // ---------- GASへ送信 ----------
+    function processUserMessage(text) {
+      addMessage(text, 'user');
+      const btn = document.getElementById('micBtn');
+      btn.disabled = true;
+      btn.innerText = "🤖 AIが返事を考えています...";
+
+      // Content-Typeを指定しない（text/plain）ことで、GAS側とのCORSの事前確認を避ける
+      fetch(GAS_URL, {
+        method: 'POST',
+        body: JSON.stringify({ userText: text, historyText: history, studentInfo: studentInfo, passCode: passCode })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          const reply = data.reply;
+          addMessage(reply, 'ai');
+          if (document.getElementById('autoSpeakToggle').checked) speakText(reply);
+          history += "Student: " + text + "\nAI: " + reply + "\n";
+          resetBtn();
+        })
+        .catch(function (err) {
+          setStatus("通信エラー: " + err.message + "（GAS_URLが正しいか確認してください）");
+          resetBtn();
+        });
+    }
+
+    function resetBtn() {
+      const btn = document.getElementById('micBtn');
+      btn.disabled = false;
+      btn.innerText = "🎤 押して英語で話す";
+    }
+
+    function addMessage(text, sender) {
+      const chat = document.getElementById('chat');
+      const div = document.createElement('div');
+      div.className = 'msg ' + sender;
+      div.appendChild(document.createTextNode(text));
+      if (sender === 'ai') {
+        // 🔊ボタン：生徒が自分で押した操作の中で再生するので、iPadでも確実に鳴る
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'play';
+        b.innerText = '🔊 もう一度聞く';
+        b.onclick = function () { speakText(text); };
+        div.appendChild(document.createElement('br'));
+        div.appendChild(b);
+      }
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    // ---------- 読み上げ ----------
+    let enVoice = null;
+    function loadVoice() {
+      if (!('speechSynthesis' in window)) return;
+      const voices = window.speechSynthesis.getVoices();
+      enVoice = voices.find(function (v) { return v.lang === 'en-US'; })
+             || voices.find(function (v) { return v.lang && v.lang.toLowerCase().startsWith('en'); })
+             || null;
+    }
+    if ('speechSynthesis' in window) {
+      loadVoice();
+      window.speechSynthesis.onvoiceschanged = loadVoice;
+    }
+
+    // iPad対策：ボタンを押した操作の中で、無音の発話を1回だけ流して音声を有効化する
+    let unlocked = false;
+    function unlockSpeech() {
+      if (unlocked || !('speechSynthesis' in window)) return;
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      u.lang = 'en-US';
+      window.speechSynthesis.speak(u);
+      unlocked = true;
+    }
+
+    function stopSpeaking() {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        currentUtterances = [];
+      }
+    }
+
+    function speakText(text) {
+      if (!('speechSynthesis' in window) || !text) {
+        setStatus("このブラウザは読み上げに対応していません。");
+        return;
+      }
+      const englishPart = text.split('\n')[0].replace(/[*#`]/g, '').trim();
+      if (!englishPart) return;
+
+      const ss = window.speechSynthesis;
+      // iPad対策：cancel()の直後にspeak()すると音が出ないことがあるので、再生中のときだけcancelして少し待つ
+      const wasBusy = ss.speaking || ss.pending;
+      if (wasBusy) ss.cancel();
+
+      setTimeout(function () {
+        if (ss.paused) ss.resume();
+        const sentences = englishPart.match(/[^.!?]+[.!?]?/g) || [englishPart];
+        currentUtterances = [];
+        sentences.forEach(function (part) {
+          const clean = part.trim();
+          if (!clean) return;
+          const u = new SpeechSynthesisUtterance(clean);
+          u.lang = 'en-US';
+          u.rate = 0.9;
+          if (enVoice) u.voice = enVoice;
+          u.onerror = function (e) { setStatus("読み上げエラー(" + e.error + ")"); };
+          currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
+          ss.speak(u);
+        });
+      }, wasBusy ? 150 : 0);
+    }
+  </script>
+</body>
+</html>
