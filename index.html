@@ -61,6 +61,9 @@
       <label><input id="confirmToggle" type="checkbox" checked> 聞き取り結果を確認してから送る</label>
     </div>
     <div class="speech-bar">
+      <label><input id="autoSendToggle" type="checkbox" checked> ⌨️キーボードで話したあと、自動で送信する</label>
+    </div>
+    <div class="speech-bar">
       <label>話し終わるまでの待ち時間：
         <select id="waitSelect" style="width:auto; padding:6px; font-size:14px;">
           <option value="2000">2秒</option>
@@ -104,9 +107,38 @@
       el.innerText = msg || "";
     }
 
+    // ---- キーボード音声入力モード：話し終わったら（入力が止まったら）自動で送信 ----
+    let kbMode = false;        // 「キーボードのマイクで話す」を押したあとは true
+    let typedByKey = false;    // 指で文字を打った場合は、自動送信しない（打っている途中で送られないように）
+    let autoSendTimer = null;
+
+    (function setupKeyboardAutoSend() {
+      const t = document.getElementById('textInput');
+      t.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') typedByKey = true;
+      });
+      t.addEventListener('input', function () {
+        clearTimeout(autoSendTimer);
+        if (!t.value.trim()) { typedByKey = false; return; }
+        if (!kbMode || typedByKey) return;
+        if (!document.getElementById('autoSendToggle').checked) return;
+        const waitMs = Math.max(2000, parseInt(document.getElementById('waitSelect').value, 10) || 3000);
+        autoSendTimer = setTimeout(function () {
+          if (document.getElementById('micBtn').disabled) return;   // AIが考え中のときは送らない
+          if (t.value.trim().length >= 2) sendText();
+        }, waitMs);
+      });
+      // ボタンを押しても入力欄からキーボードが閉じないようにする（毎回キーボードを開き直す手間を減らす）
+      document.addEventListener('mousedown', function (e) {
+        if (kbMode && e.target.closest && e.target.closest('.play, button.send, .stop-btn')) e.preventDefault();
+      });
+    })();
+
     // iPad向け：入力欄を開いて、キーボードのマイク（音声入力）で話せるようにする
     function focusKeyboard() {
       unlockSpeech();
+      kbMode = true;
+      typedByKey = false;
       const t = document.getElementById('textInput');
       t.focus();
       setStatus("キーボードの 🎤 をタップして、英語で話してください。話し終わったら［送信］を押します。🎤が出ないとき、または日本語になるときは、キーボードの 🌐 を押して「English」にしてください。", true);
@@ -237,8 +269,11 @@
       const text = input.value.trim();
       if (!text) return;
       unlockSpeech();
+      clearTimeout(autoSendTimer);
+      typedByKey = false;
       input.value = "";
       processUserMessage(text);
+      if (kbMode) input.focus();   // キーボードを開いたままにして、すぐ次の🎤を押せるようにする
     }
 
     // ---------- GASへ送信 ----------
@@ -270,6 +305,7 @@
           if (document.getElementById('autoSpeakToggle').checked) speakText(reply);
           history += "Student: " + text + "\nAI: " + reply + "\n";
           resetBtn();
+          if (kbMode) setStatus("つづけて、キーボードの 🎤 をタップして話してね。", true);
         })
         .catch(function (err) {
           removeThinking();
