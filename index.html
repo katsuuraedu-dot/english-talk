@@ -61,6 +61,16 @@
       <label><input id="confirmToggle" type="checkbox" checked> 聞き取り結果を確認してから送る</label>
     </div>
     <div class="speech-bar">
+      <label>話し終わるまでの待ち時間：
+        <select id="waitSelect" style="width:auto; padding:6px; font-size:14px;">
+          <option value="2000">2秒</option>
+          <option value="3000" selected>3秒</option>
+          <option value="5000">5秒</option>
+          <option value="8000">8秒</option>
+        </select>
+      </label>
+    </div>
+    <div class="speech-bar">
       <label style="flex:1;">声：
         <select id="voiceSelect" style="width:auto; max-width:230px; padding:6px; font-size:14px;"></select>
       </label>
@@ -113,7 +123,12 @@
     // ---------- 音声認識 ----------
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+    let currentRec = null;   // 聞き取り中のオブジェクト（もう一度タップで終了するために保持）
+
     function startListening() {
+      // 聞き取り中にもう一度タップ＝「話し終わった」
+      if (currentRec) { try { currentRec.stop(); } catch (e) {} return; }
+
       unlockSpeech();
       setStatus("");
       if (!SR) {
@@ -123,45 +138,81 @@
       // iPad対策：押すたびに新しいオブジェクトを作る
       const rec = new SR();
       rec.lang = 'en-US';
-      rec.interimResults = false;
-      rec.continuous = false;
-      let gotResult = false;
+      rec.interimResults = true;    // 話している途中の文字も受け取る
+      rec.continuous = true;        // 少し間があいても、すぐに終わらせない
+      currentRec = rec;
 
-      rec.onresult = function (event) {
-        gotResult = true;
-        const heard = event.results[0][0].transcript;
+      const waitMs = parseInt(document.getElementById('waitSelect').value, 10) || 3000;   // 話し終わりとみなす無音の長さ
+      const FIRST_WAIT_MS = 10000;   // 話し始めるまでに待つ時間（考える時間）
+      const MAX_MS = 40000;          // 長すぎるときの上限
+      let finalText = "", interimText = "", timer = null, finished = false;
+
+      const arm = function (ms) {
+        clearTimeout(timer);
+        timer = setTimeout(function () { try { rec.stop(); } catch (e) {} }, ms);
+      };
+      const finish = function () {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        clearTimeout(maxTimer);
+        currentRec = null;
+        const heard = (finalText + " " + interimText).replace(/\s+/g, " ").trim();
+        if (!heard) {
+          setStatus("声が聞こえませんでした。もう一度ボタンを押して話してください。");
+          resetBtn();
+          return;
+        }
         if (document.getElementById('confirmToggle').checked) {
           // 入力欄に入れて、直してから送信できるようにする
           document.getElementById('textInput').value = heard;
           setStatus("聞き取り結果：「" + heard + "」 まちがっていたら直して［送信］を押してね。");
           resetBtn();
         } else {
+          setStatus("");
           processUserMessage(heard);
         }
       };
+      const maxTimer = setTimeout(function () { try { rec.stop(); } catch (e) {} }, MAX_MS);
+
+      rec.onstart = function () { arm(FIRST_WAIT_MS); };
+      rec.onresult = function (event) {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const r = event.results[i];
+          if (r.isFinal) { finalText += " " + r[0].transcript; }
+          else { interim += r[0].transcript; }
+        }
+        interimText = interim;
+        setStatus("👂 聞き取り中：" + (finalText + " " + interimText).trim());
+        arm(waitMs);   // 声が聞こえるたびに、待ち時間をやり直す
+      };
       rec.onerror = function (event) {
+        if (event.error === 'no-speech' || event.error === 'aborted') return;   // 終了時の処理（onend）に任せる
         // event.error の中身が原因のヒントになる
         let hint = "";
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           hint = "マイクまたは音声認識が許可されていません。iPadの「設定」→「一般」→「キーボード」→「音声入力」をオンにし、SafariのマイクをOKにしてください。";
-        } else if (event.error === 'no-speech') {
-          hint = "声が聞こえませんでした。もう一度話してください。";
         } else if (event.error === 'network') {
           hint = "音声認識のネットワークエラーです。";
         }
         setStatus("音声認識エラー(" + event.error + ") " + hint);
+        finished = true;
+        clearTimeout(timer);
+        clearTimeout(maxTimer);
+        currentRec = null;
         resetBtn();
       };
-      rec.onend = function () {
-        if (!gotResult) resetBtn();   // 何も起きずに終わったときボタンが固まらないように
-      };
+      rec.onend = function () { finish(); };
 
       const btn = document.getElementById('micBtn');
-      btn.disabled = true;
-      btn.innerText = "👂 聞いています（英語で話してください）...";
+      btn.innerText = "⏹ 話し終わったら、ここをタップ";
       try {
         rec.start();
       } catch (e) {
+        finished = true;
+        clearTimeout(maxTimer);
+        currentRec = null;
         setStatus("音声認識を開始できません: " + e.message);
         resetBtn();
       }
