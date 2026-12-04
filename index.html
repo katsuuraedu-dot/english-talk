@@ -107,6 +107,7 @@
       document.getElementById('setupScreen').classList.add('hidden');
       document.getElementById('chatScreen').classList.remove('hidden');
       unlockSpeech();   // ボタンを押した操作の中で音声を有効化（iPad対策）
+      try { fetch(GAS_URL, { mode: 'no-cors' }); } catch (e) {}   // GASを先に起こして、最初の返事を速くする
     }
 
     // ---------- 音声認識 ----------
@@ -182,6 +183,15 @@
       btn.disabled = true;
       btn.innerText = "🤖 AIが返事を考えています...";
 
+      // 待っている間に「…」の吹き出しを出して、体感の待ち時間を短くする
+      const chat = document.getElementById('chat');
+      const thinking = document.createElement('div');
+      thinking.className = 'msg ai';
+      thinking.innerText = '…';
+      chat.appendChild(thinking);
+      chat.scrollTop = chat.scrollHeight;
+      const removeThinking = function () { if (thinking.parentNode) thinking.parentNode.removeChild(thinking); };
+
       // Content-Typeを指定しない（text/plain）ことで、GAS側とのCORSの事前確認を避ける
       fetch(GAS_URL, {
         method: 'POST',
@@ -190,12 +200,14 @@
         .then(function (r) { return r.json(); })
         .then(function (data) {
           const reply = data.reply;
+          removeThinking();
           addMessage(reply, 'ai');
           if (document.getElementById('autoSpeakToggle').checked) speakText(reply);
           history += "Student: " + text + "\nAI: " + reply + "\n";
           resetBtn();
         })
         .catch(function (err) {
+          removeThinking();
           setStatus("通信エラー: " + err.message + "（GAS_URLが正しいか確認してください）");
           resetBtn();
         });
