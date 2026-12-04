@@ -81,8 +81,9 @@
     </div>
     <div id="status"></div>
     <button id="micBtn" class="primary" onclick="startListening()">🎤 押して英語で話す</button>
+    <button id="kbBtn" class="primary" style="background:#34a853; margin-top:8px;" onclick="focusKeyboard()">⌨️ キーボードのマイクで話す（iPadはこちらが正確）</button>
     <div class="text-box">
-      <input type="text" id="textInput" placeholder="声が出せない時はここに英語を入力..." onkeypress="if(event.key==='Enter') sendText()">
+      <input type="text" id="textInput" placeholder="英語を入力（キーボードの🎤でもOK）" lang="en" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="send" onkeypress="if(event.key==='Enter') sendText()">
       <button class="send" onclick="sendText()">送信</button>
     </div>
   </div>
@@ -96,7 +97,20 @@
     let passCode = "";
     let currentUtterances = [];
 
-    function setStatus(msg) { document.getElementById('status').innerText = msg || ""; }
+    // info=true のときは青（案内）、そうでなければ赤（エラー）
+    function setStatus(msg, info) {
+      const el = document.getElementById('status');
+      el.style.color = info ? '#1a73e8' : '#b3261e';
+      el.innerText = msg || "";
+    }
+
+    // iPad向け：入力欄を開いて、キーボードのマイク（音声入力）で話せるようにする
+    function focusKeyboard() {
+      unlockSpeech();
+      const t = document.getElementById('textInput');
+      t.focus();
+      setStatus("キーボードの 🎤 をタップして、英語で話してください。話し終わったら［送信］を押します。🎤が出ないとき、または日本語になるときは、キーボードの 🌐 を押して「English」にしてください。", true);
+    }
 
     // iframeの中だとマイクが使えないので警告を出す
     if (window.self !== window.top) {
@@ -166,7 +180,7 @@
         if (document.getElementById('confirmToggle').checked) {
           // 入力欄に入れて、直してから送信できるようにする
           document.getElementById('textInput').value = heard;
-          setStatus("聞き取り結果：「" + heard + "」 まちがっていたら直して［送信］を押してね。");
+          setStatus("聞き取り結果：「" + heard + "」 まちがっていたら直して［送信］を押してね。", true);
           resetBtn();
         } else {
           setStatus("");
@@ -184,7 +198,7 @@
           else { interim += r[0].transcript; }
         }
         interimText = interim;
-        setStatus("👂 聞き取り中：" + (finalText + " " + interimText).trim());
+        setStatus("👂 聞き取り中：" + (finalText + " " + interimText).trim(), true);
         arm(waitMs);   // 声が聞こえるたびに、待ち時間をやり直す
       };
       rec.onerror = function (event) {
