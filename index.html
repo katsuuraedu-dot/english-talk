@@ -10,7 +10,6 @@
     .card { background: #fff; border-radius: 12px; padding: 20px; border: 1px solid #d0d7de; }
     .form-group { margin-bottom: 15px; }
     label { display: block; font-weight: bold; margin-bottom: 5px; }
-    .hint { font-size: 12px; color: #5f6368; margin-top: 4px; font-weight: normal; }
     select, input[type="text"] { width: 100%; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
     #chat { background: #fff; border-radius: 12px; padding: 15px; height: 300px; overflow-y: auto; border: 1px solid #d0d7de; margin-bottom: 8px; }
     .msg { margin: 10px 0; padding: 10px 14px; border-radius: 10px; line-height: 1.5; white-space: pre-wrap; max-width: 85%; }
@@ -18,7 +17,6 @@
     .ai { background: #f1f3f4; margin-right: auto; }
     .play { display: inline-block; margin-top: 6px; padding: 4px 12px; font-size: 14px; border: 1px solid #dadce0; border-radius: 14px; background: #fff; cursor: pointer; }
     button.primary { width: 100%; padding: 14px; font-size: 18px; font-weight: bold; background: #1a73e8; color: white; border: none; border-radius: 8px; cursor: pointer; }
-    button.primary.green { background: #188038; }
     button.primary:disabled { background: #9aa0a6; }
     .text-box { display: flex; gap: 6px; margin-top: 8px; }
     .text-box input { flex: 1; min-width: 0; }
@@ -29,13 +27,10 @@
     button.stop-btn { padding: 6px 12px; font-size: 13px; background: #e8eaed; color: #202124; border: 1px solid #dadce0; border-radius: 6px; }
     #status { font-size: 14px; color: #b3261e; min-height: 20px; margin: 4px 0; }
     #frameWarn { background: #fff3cd; border: 1px solid #ffe08a; padding: 10px; border-radius: 8px; font-size: 13px; margin-bottom: 10px; }
-    .top-row { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: #555; margin-bottom: 6px; }
-    .badge { background: #e8f0fe; color: #1a73e8; border-radius: 12px; padding: 3px 10px; font-size: 13px; }
+    #userLabel { font-size: 14px; color: #555; margin-bottom: 6px; }
     details#settings { background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
     details#settings summary { cursor: pointer; font-size: 14px; color: #3c4043; }
     .settings-body { margin-top: 10px; }
-    .banner { background: #e8f0fe; border: 1px solid #aecbfa; color: #174ea6; border-radius: 8px; padding: 10px; font-size: 14px; margin-bottom: 8px; }
-    .banner button { margin-left: 8px; padding: 4px 10px; font-size: 13px; border: 1px solid #1a73e8; background: #fff; color: #1a73e8; border-radius: 6px; }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -59,42 +54,23 @@
       <label>今日の合言葉（黒板を見て入力）</label>
       <input type="text" id="passInput" placeholder="合言葉を入力">
     </div>
-    <div class="form-group">
-      <label>入力方法</label>
-      <select id="startMode">
-        <option value="standard">標準（🎤ボタンで話す）</option>
-        <option value="keyboard">キーボード（キーボードの🎤で話す）</option>
-      </select>
-      <div class="hint">ふつうは「標準」でOK。うまく聞き取れないときは、自動でキーボードをすすめます。この端末では、選んだ方法をおぼえておきます。</div>
-    </div>
     <button class="primary" onclick="startLesson()">英会話をはじめる</button>
   </div>
 
   <div id="chatScreen" class="hidden">
-    <div class="top-row">
-      <span id="userLabel"></span>
-      <span id="modeBadge" class="badge"></span>
-    </div>
+    <div id="userLabel"></div>
     <details id="settings">
-      <summary>⚙ 設定（入力方法・読み上げ・待ち時間）</summary>
+      <summary>⚙ 設定（読み上げ・送信・待ち時間）</summary>
       <div class="settings-body">
-        <div class="speech-bar">
-          <label>入力方法：
-            <select id="modeSelect" style="width:auto; padding:6px; font-size:14px;">
-              <option value="standard">標準（🎤ボタン）</option>
-              <option value="keyboard">キーボード</option>
-            </select>
-          </label>
-        </div>
         <div class="speech-bar">
           <label><input id="autoSpeakToggle" type="checkbox" checked> 返答を自動で読み上げる</label>
           <button type="button" class="stop-btn" onclick="stopSpeaking()">読み上げ停止</button>
         </div>
-        <div class="speech-bar" id="confirmRow">
-          <label><input id="confirmToggle" type="checkbox" checked> 聞き取り結果を確認してから送る</label>
+        <div class="speech-bar">
+          <label><input id="confirmToggle" type="checkbox" checked> 🎤で聞き取った結果を、確認してから送る</label>
         </div>
-        <div class="speech-bar" id="autoSendRow">
-          <label><input id="autoSendToggle" type="checkbox" checked> 話し終わったら自動で送信する</label>
+        <div class="speech-bar">
+          <label><input id="autoSendToggle" type="checkbox" checked> キーボードの🎤で話したあと、自動で送信する</label>
         </div>
         <div class="speech-bar">
           <label>話し終わるまでの待ち時間：
@@ -114,16 +90,14 @@
         </div>
       </div>
     </details>
-    <div id="banner" class="banner hidden"></div>
     <div id="chat">
       <div class="msg ai">Hello! Let's talk in English!</div>
     </div>
     <div id="status"></div>
     <button id="micBtn" class="primary" onclick="startListening()">🎤 押して英語で話す</button>
-    <button id="kbBtn" class="primary green hidden" onclick="openKeyboard()">⌨️ 話す（キーボードを開く）</button>
     <div class="text-box">
-      <input type="text" id="textInput" lang="en" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="send">
-      <button id="redoBtn" type="button" class="redo hidden" onclick="openKeyboard()">やり直す</button>
+      <input type="text" id="textInput" placeholder="ここをタップ → キーボードの🎤で話す／英語を入力" lang="en" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="send">
+      <button id="redoBtn" type="button" class="redo" onclick="redoInput()">やり直す</button>
       <button class="send" type="button" onclick="sendText()">送信</button>
     </div>
   </div>
@@ -132,18 +106,19 @@
     // ★★ ここを自分のGASウェブアプリのURL（…/exec）に書き換える ★★
     const GAS_URL = "https://script.google.com/macros/s/AKfycbzajobcr4m-YdKNQKEuN-Ny2vC2n9wPObgLAqwtTeI99QM0hh-rc1lRdnL8_hsfzUnYrw/exec";
 
-    const FAIL_LIMIT = 3;   // 標準入力で、送る前にやり直した回数がこれに達したら、キーボード入力をすすめる
     const MIC_LABEL = "🎤 押して英語で話す";
-    const KB_LABEL = "⌨️ 話す（キーボードを開く）";
+    const FIRST_WAIT_MS = 10000;   // 話し始めるまでに待つ時間（考える時間）
+    const MAX_MS = 40000;          // 1回の聞き取りの上限
+    // iPad / iPhone（iPadOSは「Mac」と名乗るので、タッチ画面の有無でも判定する）
+    const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
     let history = "";
     let studentInfo = "";
     let passCode = "";
     let currentUtterances = [];
+    let busy = false;            // AIの返事を待っている間 true
 
-    // ---------- 共通の小道具 ----------
     const $ = function (id) { return document.getElementById(id); };
-    function show(id, on) { $(id).classList.toggle('hidden', !on); }
 
     // info=true のときは青（案内）、そうでなければ赤（エラー）
     function setStatus(msg, info) {
@@ -152,84 +127,8 @@
       el.innerText = msg || "";
     }
 
-    function loadPref() { try { return localStorage.getItem('inputMode') || ""; } catch (e) { return ""; } }
-    function savePref(m) { try { localStorage.setItem('inputMode', m); } catch (e) {} }
-
     // iframeの中だとマイクが使えないので警告を出す
-    if (window.self !== window.top) { show('frameWarn', true); }
-
-    // 前回選んだ入力方法を、開始画面に反映する
-    (function () { const p = loadPref(); if (p === 'keyboard' || p === 'standard') $('startMode').value = p; })();
-
-    // ---------- 入力方法（モード）の管理：状態は mode ひとつだけで、画面は render() が決める ----------
-    let mode = 'standard';       // 'standard' = 標準の音声認識 / 'keyboard' = キーボードの音声入力
-    let failCount = 0;           // 標準入力でうまくいかなかった回数（送信に成功するとリセット）
-    let suggested = false;       // 自動でキーボードをすすめたか／自分で入力方法を選んだか（二重に切り替えないため）
-    let lastRecognized = false;  // 入力欄にある文字が、標準の音声認識の結果かどうか
-    let busy = false;            // AIの返事を待っている間 true
-
-    function setMode(m, opt) {
-      opt = opt || {};
-      mode = m;
-      cancelAutoSend();
-      cancelListening();
-      lastRecognized = false;
-      if (opt.persist) savePref(m);
-      if (opt.manual) suggested = true;   // 自分で選んだときは、自動の切り替えをしない
-      $('modeSelect').value = m;
-      render();
-    }
-
-    function render() {
-      const kb = (mode === 'keyboard');
-      show('micBtn', !kb);
-      show('kbBtn', kb);
-      show('redoBtn', kb);
-      show('confirmRow', !kb);
-      show('autoSendRow', kb);
-      $('modeBadge').innerText = kb ? '⌨️ キーボード入力' : '🎤 標準入力';
-      $('textInput').placeholder = kb ? '英語がここに入ります（キーボードの🎤で話す）' : '声が出せないときは、ここに英語を入力';
-      refreshButtons();
-    }
-
-    function refreshButtons() {
-      const mic = $('micBtn'), kb = $('kbBtn');
-      mic.disabled = busy; kb.disabled = busy;
-      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (currentRec ? "⏹ 話し終わったら、ここをタップ" : MIC_LABEL);
-      kb.innerText = busy ? "🤖 AIが返事を考えています..." : KB_LABEL;
-    }
-
-    function showBanner(msg, withBack) {
-      const b = $('banner');
-      b.innerHTML = "";
-      b.appendChild(document.createTextNode(msg));
-      if (withBack) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.innerText = "標準にもどす";
-        btn.onclick = function () { setMode('standard', { persist: true, manual: true }); hideBanner(); setStatus(""); };
-        b.appendChild(btn);
-      }
-      b.classList.remove('hidden');
-    }
-    function hideBanner() { $('banner').classList.add('hidden'); }
-
-    $('modeSelect').addEventListener('change', function () {
-      setMode(this.value, { persist: true, manual: true });
-      hideBanner();
-      setStatus("");
-    });
-
-    // 標準入力で「うまくいかなかった」を数え、規定回数に達したらキーボード入力に切り替える
-    function registerFail() {
-      failCount++;
-      if (mode === 'standard' && !suggested && failCount >= FAIL_LIMIT) {
-        suggested = true;
-        setMode('keyboard');   // この端末の「おぼえておく設定」は変えない（一時的な切り替え）
-        showBanner("声の聞き取りがうまくいかないので、キーボード入力に切り替えました。緑のボタンを押して、キーボードの 🎤 で話してね。", true);
-        setStatus("");
-      }
-    }
+    if (window.self !== window.top) { $('frameWarn').classList.remove('hidden'); }
 
     function startLesson() {
       const cls = $('classSelect').value;
@@ -244,150 +143,171 @@
       $('userLabel').innerText = "参加者：" + cls + " " + name;
       $('setupScreen').classList.add('hidden');
       $('chatScreen').classList.remove('hidden');
-      setMode($('startMode').value, { persist: true });
       unlockSpeech();   // ボタンを押した操作の中で音声を有効化（iPad対策）
       try { fetch(GAS_URL, { mode: 'no-cors' }); } catch (e) {}   // GASを先に起こして、最初の返事を速くする
     }
 
-    // ---------- 標準入力：ブラウザの音声認識 ----------
+    function refreshButtons() {
+      const mic = $('micBtn');
+      mic.disabled = busy;
+      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (currentRec ? "⏹ 話し終わったら、ここをタップ" : MIC_LABEL);
+    }
+
+    // ---------- 🎤ボタン：ブラウザの音声認識 ----------
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     let currentRec = null;   // 聞き取り中（もう一度タップで終了するために保持）
 
-    // モード切り替えなどで、聞き取りを結果を出さずに中止する
-    function cancelListening() {
-      if (currentRec && currentRec._cancel) currentRec._cancel();
-      currentRec = null;
+    // 聞き取り結果の組み立て：毎回、結果の一覧「全体」から作り直す（足し算しない）。
+    // Androidで同じ文が3回入る問題への対策として、同じ文・前の文を含む文は1つにまとめる。
+    function transcriptFrom(results) {
+      const norm = function (s) { return s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim(); };
+      const segs = [];
+      for (let i = 0; i < results.length; i++) {
+        const t = (results[i][0].transcript || "").trim();
+        if (!t) continue;
+        const last = segs[segs.length - 1];
+        if (last) {
+          const a = norm(last), b = norm(t);
+          if (a === b || (b && a.endsWith(b))) continue;       // 同じ文、または直前の文の後ろ部分と同じ
+          if (a && b.startsWith(a)) { segs[segs.length - 1] = t; continue; }   // 直前の文を含む長い文 → 置き換え
+        }
+        segs.push(t);
+      }
+      return segs.join(" ");
     }
 
     function startListening() {
       // 聞き取り中にもう一度タップ＝「話し終わった」
-      if (currentRec) { try { currentRec.stop(); } catch (e) {} return; }
+      if (currentRec) { currentRec._userStop = true; try { currentRec.stop(); } catch (e) {} return; }
       if (busy) return;
 
-      unlockSpeech();
-      setStatus("");
       if (!SR) {
-        setMode('keyboard');
-        showBanner("このブラウザは音声認識に対応していないため、キーボード入力に切り替えました。緑のボタンを押して、キーボードの 🎤 で話してね。", false);
+        setStatus("このブラウザは音声認識に対応していません。下の入力欄をタップして、キーボードの 🎤 を使ってください。");
         return;
       }
+      // iPad対策：読み上げ中・キーボード表示中だと、マイクが働かないことがあるので、先に止める／閉じる
+      stopSpeaking();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      cancelAutoSend();
+      setStatus("");
+      runSession({ t0: Date.now(), restarts: 0, startRetries: 0 });
+    }
 
-      // 入力欄に前回の聞き取り結果が残っている＝その結果は気に入らなかった（やり直し）
-      if ($('textInput').value.trim() && lastRecognized) {
-        registerFail();
-        if (mode !== 'standard') return;   // キーボード入力に切り替わった
-      }
-
-      // iPad対策：押すたびに新しいオブジェクトを作る
-      const rec = new SR();
+    // 1回分の聞き取り。声が出る前に終わってしまったとき（考え中）は、自動でやり直して待ち続ける
+    function runSession(ctx) {
+      const rec = new SR();   // iPad対策：押すたびに新しいオブジェクトを作る
       rec.lang = 'en-US';
-      rec.interimResults = true;    // 話している途中の文字も受け取る
-      rec.continuous = true;        // 少し間があいても、すぐに終わらせない
+      rec.interimResults = true;     // 話している途中の文字も受け取る
+      rec.continuous = IS_IOS;       // iPad: 間があいてもすぐ終わらせない ／ Android・PC: 1回の発話で終える（文が重複する不具合を避ける）
       currentRec = rec;
 
       const waitMs = parseInt($('waitSelect').value, 10) || 3000;   // 話し終わりとみなす無音の長さ
-      const FIRST_WAIT_MS = 10000;   // 話し始めるまでに待つ時間（考える時間）
-      const MAX_MS = 40000;          // 長すぎるときの上限
-      let finalText = "", interimText = "", timer = null, maxTimer = null, finished = false;
+      let latest = "", timer = null, maxTimer = null, watchdog = null, started = false, finished = false;
 
-      const clearTimers = function () { clearTimeout(timer); clearTimeout(maxTimer); };
+      const clearTimers = function () { clearTimeout(timer); clearTimeout(maxTimer); clearTimeout(watchdog); };
       const arm = function (ms) {
         clearTimeout(timer);
         timer = setTimeout(function () { try { rec.stop(); } catch (e) {} }, ms);
       };
-      rec._cancel = function () {
+      const end = function () {            // 終了処理（ボタンの表示を戻す）
         finished = true;
         clearTimers();
-        try { rec.abort(); } catch (e) {}
-      };
-      const finish = function () {
-        if (finished) return;
-        finished = true;
-        clearTimers();
-        currentRec = null;
+        if (currentRec === rec) currentRec = null;
         refreshButtons();
-        const heard = (finalText + " " + interimText).replace(/\s+/g, " ").trim();
+      };
+
+      const finish = function () {
+        end();
+        const heard = latest.replace(/\s+/g, " ").trim();
         if (!heard) {
           setStatus("声が聞こえませんでした。もう一度ボタンを押して話してください。");
-          registerFail();
           return;
         }
         if ($('confirmToggle').checked) {
           // 入力欄に入れて、直してから送信できるようにする（次に話し直すと、この文字は置き換わる）
           $('textInput').value = heard;
-          lastRecognized = true;
           setStatus("聞き取り結果：「" + heard + "」 合っていれば［送信］。ちがうときは、もう一度ボタンを押して話し直してね。", true);
         } else {
           setStatus("");
           processUserMessage(heard);
         }
       };
-      maxTimer = setTimeout(function () { try { rec.stop(); } catch (e) {} }, MAX_MS);
 
-      rec.onstart = function () { arm(FIRST_WAIT_MS); };
+      rec.onstart = function () {
+        started = true;
+        clearTimeout(watchdog);
+        arm(FIRST_WAIT_MS);
+        setStatus("👂 聞いています。英語で話してください。", true);
+      };
       rec.onresult = function (event) {
-        let interim = "";
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const r = event.results[i];
-          if (r.isFinal) { finalText += " " + r[0].transcript; }
-          else { interim += r[0].transcript; }
+        latest = transcriptFrom(event.results);
+        if (latest) {
+          setStatus("👂 聞き取り中：" + latest, true);
+          if (rec.continuous) arm(waitMs);   // 声が聞こえるたびに、待ち時間をやり直す
         }
-        interimText = interim;
-        setStatus("👂 聞き取り中：" + (finalText + " " + interimText).trim(), true);
-        arm(waitMs);   // 声が聞こえるたびに、待ち時間をやり直す
       };
       rec.onerror = function (event) {
         if (event.error === 'no-speech' || event.error === 'aborted') return;   // 終了時の処理（onend）に任せる
+        if (finished) return;
         let hint = "";
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           hint = "マイクまたは音声認識が許可されていません。iPadの「設定」→「一般」→「キーボード」→「音声入力」をオンにし、SafariのマイクをOKにしてください。";
         } else if (event.error === 'network') {
           hint = "音声認識のネットワークエラーです。";
         }
-        if (finished) return;
-        finished = true;
-        clearTimers();
-        currentRec = null;
-        refreshButtons();
-        setStatus("音声認識エラー(" + event.error + ") " + hint);
-        registerFail();
+        end();
+        setStatus("音声認識エラー(" + event.error + ") " + hint + " 下の入力欄をタップして、キーボードの 🎤 も使えます。");
       };
-      rec.onend = function () { finish(); };
+      rec.onend = function () {
+        if (finished) return;
+        // 何も聞き取れないまま終わった（考えている途中など）：待ち時間の範囲内なら、自動でもう一度聞き始める
+        if (!latest && !rec._userStop && (Date.now() - ctx.t0) < FIRST_WAIT_MS && ctx.restarts < 6) {
+          clearTimers();
+          ctx.restarts++;
+          try { runSession(ctx); return; } catch (e) { /* 始められなければ、下の終了処理へ */ }
+        }
+        finish();
+      };
+
+      maxTimer = setTimeout(function () { try { rec.stop(); } catch (e) {} }, MAX_MS);
+      // 始まらないとき（iPadで反応がないとき）：2.5秒たっても開始されなければ、1回だけ自動でやり直す
+      watchdog = setTimeout(function () {
+        if (started || finished) return;
+        rec.onend = rec.onerror = rec.onresult = rec.onstart = null;
+        try { rec.abort(); } catch (e) {}
+        clearTimers();
+        if (ctx.startRetries < 1) {
+          ctx.startRetries++;
+          try { runSession(ctx); return; } catch (e) {}
+        }
+        end();
+        setStatus("音声認識が始まりませんでした。もう一度🎤を押すか、下の入力欄をタップして、キーボードの 🎤 を使ってください。");
+      }, 2500);
 
       refreshButtons();
       try {
         rec.start();
       } catch (e) {
-        finished = true;
-        clearTimers();
-        currentRec = null;
-        refreshButtons();
-        setStatus("音声認識を開始できません: " + e.message);
-        registerFail();
+        end();
+        setStatus("音声認識を開始できません: " + e.message + " 下の入力欄をタップして、キーボードの 🎤 を使ってください。");
       }
     }
 
-    // ---------- キーボード入力：キーボードの🎤で入力 → 入力が止まったら自動送信 ----------
-    // 毎回同じ動きにして安定させる：「ボタンでキーボードを開く → 🎤で話す → 自動送信 → キーボードを閉じる」
+    // ---------- 入力欄：キーボードの🎤で話す → 入力が止まったら自動送信 ----------
     let autoSendTimer = null;
-    let editedByKey = false;   // 指で文字を直した場合は、自動送信しない（直している途中で送られないように）
+    let editedByKey = false;   // 指で文字を打った・消した場合は、自動送信しない（直している途中で送られないように）
 
     function cancelAutoSend() {
       clearInterval(autoSendTimer);
       autoSendTimer = null;
     }
 
-    // 緑のボタン／［やり直す］：入力欄を空にして、キーボードを開く（前の文字は消えるので、上書きされる）
-    function openKeyboard() {
-      if (busy) return;
-      unlockSpeech();
+    // ［やり直す］：入力欄の文字と、送信までのカウントダウンを消す
+    function redoInput() {
       cancelAutoSend();
       editedByKey = false;
-      lastRecognized = false;
-      const t = $('textInput');
-      t.value = "";
-      t.focus();
-      setStatus("キーボードの 🎤 をタップして、英語で話してください。🎤が出ないとき、または日本語になるときは、キーボードの 🌐 を押して「English」にしてください。", true);
+      $('textInput').value = "";
+      setStatus("もう一度、🎤ボタンを押すか、入力欄をタップして話してね。", true);
     }
 
     function startCountdown() {
@@ -410,7 +330,6 @@
     (function setupInput() {
       const t = $('textInput');
       t.addEventListener('input', function () {
-        if (mode !== 'keyboard') return;
         if (!t.value.trim()) { cancelAutoSend(); editedByKey = false; return; }
         if (editedByKey || !$('autoSendToggle').checked) {
           cancelAutoSend();
@@ -422,7 +341,7 @@
       t.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); sendText(); return; }
         // 指で打った・消したときだけ「直している」とみなす（音声入力の文字には反応しない）
-        if (mode === 'keyboard' && (e.key === 'Backspace' || e.key === 'Delete' || (e.key && e.key.length === 1))) {
+        if (e.key === 'Backspace' || e.key === 'Delete' || (e.key && e.key.length === 1)) {
           editedByKey = true;
           cancelAutoSend();
         }
@@ -440,9 +359,8 @@
       unlockSpeech();
       cancelAutoSend();
       editedByKey = false;
-      lastRecognized = false;
       input.value = "";
-      if (mode === 'keyboard') input.blur();   // キーボードを閉じる（音声入力も終わる）。毎回同じ動きにするため
+      input.blur();   // キーボードを閉じる（音声入力も終わる）。毎回同じ動きにするため
       processUserMessage(text);
     }
 
@@ -450,8 +368,6 @@
     function processUserMessage(text) {
       addMessage(text, 'user');
       busy = true;
-      failCount = 0;     // 送信できたので、やり直しの回数をリセット
-      hideBanner();
       refreshButtons();
 
       // 待っている間に「…」の吹き出しを出して、体感の待ち時間を短くする
@@ -477,7 +393,7 @@
           if ($('autoSpeakToggle').checked) speakText(reply);
           history += "Student: " + text + "\nAI: " + reply + "\n";
           done();
-          setStatus(mode === 'keyboard' ? "次は、緑のボタンを押して話してね。" : "", true);
+          setStatus("");
         })
         .catch(function (err) {
           removeThinking();
