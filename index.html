@@ -38,6 +38,7 @@
   <h2>AI English Talk</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
+  <div id="idCheck" style="font-size:12px;color:#888;margin:4px 0 8px;word-break:break-all;"></div>
   <div id="setupScreen" class="card">
     <div class="form-group">
       <label>クラス</label>
@@ -104,6 +105,13 @@
 
   <script>
     // ★★ ここを自分のGASウェブアプリのURL（…/exec）に書き換える ★★
+    // 確認用：URLの ?id=... を画面上部に表示（Jamfの変数が置き換わったかを見るため）
+    (function () {
+      try {
+        const v = new URLSearchParams(location.search).get("id");
+        document.getElementById("idCheck").textContent = "受け取ったID： " + (v === null ? "（なし）" : v);
+      } catch (e) {}
+    })();
     const GAS_URL = "https://script.google.com/macros/s/AKfycbzajobcr4m-YdKNQKEuN-Ny2vC2n9wPObgLAqwtTeI99QM0hh-rc1lRdnL8_hsfzUnYrw/exec";
 
     const MIC_LABEL = "🎤 押して英語で話す";
