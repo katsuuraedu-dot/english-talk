@@ -38,8 +38,9 @@
   <h2>AI English Talk</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
-  <div id="idCheck" style="font-size:12px;color:#888;margin:4px 0 8px;word-break:break-all;"></div>
   <div id="setupScreen" class="card">
+    <div id="whoBox" class="hidden" style="font-size:18px;font-weight:bold;margin-bottom:12px;"></div>
+    <div id="manualBox">
     <div class="form-group">
       <label>クラス</label>
       <select id="classSelect">
@@ -48,8 +49,13 @@
       </select>
     </div>
     <div class="form-group">
-      <label>出席番号・ニックネーム（例：15番 たろう）</label>
-      <input type="text" id="nameInput" placeholder="例：15番 たろう">
+      <label>出席番号（数字）</label>
+      <input type="text" id="numInput" inputmode="numeric" pattern="[0-9]*" placeholder="例：15">
+    </div>
+    <div class="form-group">
+      <label>名前（ニックネームでもOK）</label>
+      <input type="text" id="nameInput" placeholder="例：たろう">
+    </div>
     </div>
     <div class="form-group">
       <label>今日の合言葉（黒板を見て入力）</label>
@@ -105,13 +111,6 @@
 
   <script>
     // ★★ ここを自分のGASウェブアプリのURL（…/exec）に書き換える ★★
-    // 確認用：URLの ?id=... を画面上部に表示（Jamfの変数が置き換わったかを見るため）
-    (function () {
-      try {
-        const v = new URLSearchParams(location.search).get("id");
-        document.getElementById("idCheck").textContent = "受け取ったID： " + (v === null ? "（なし）" : v);
-      } catch (e) {}
-    })();
     const GAS_URL = "https://script.google.com/macros/s/AKfycbzajobcr4m-YdKNQKEuN-Ny2vC2n9wPObgLAqwtTeI99QM0hh-rc1lRdnL8_hsfzUnYrw/exec";
 
     const MIC_LABEL = "🎤 押して英語で話す";
@@ -138,17 +137,43 @@
     // iframeの中だとマイクが使えないので警告を出す
     if (window.self !== window.top) { $('frameWarn').classList.remove('hidden'); }
 
+    // Jamfなどから渡される ?id=（端末ID）で、クラス・名前を自動で入れる。分からなければ手入力のまま
+    let deviceId = "", whoName = "";
+    try { deviceId = (new URLSearchParams(location.search).get("id") || "").trim(); } catch (e) {}
+    if (deviceId && !/^\$/.test(deviceId)) {      // "$SERIALNUMBER" のまま届いた場合（置き換わっていない）は使わない
+      $('whoBox').innerText = "確認中…"; $('whoBox').classList.remove('hidden');
+      fetch(GAS_URL, { method: 'POST', body: JSON.stringify({ action: "who", id: deviceId }) })
+        .then(function (r) { return r.json(); })
+        .then(function (w) {
+          if (w && w.found) {
+            whoName = (w.cls + " " + (w.num !== "" && w.num != null ? w.num + "番 " : "") + w.name).trim();
+            $('whoBox').innerText = whoName + " さん";
+            $('whoBox').classList.remove('hidden');
+            $('manualBox').classList.add('hidden');
+          } else { $('whoBox').classList.add('hidden'); }
+        })
+        .catch(function () { $('whoBox').classList.add('hidden'); });
+    }
+
     function startLesson() {
-      const cls = $('classSelect').value;
-      const name = $('nameInput').value.trim();
       const pass = $('passInput').value.trim();
-      if (!name || !pass) {
-        alert("出席番号・ニックネームと合言葉を両方入力してください。");
-        return;
+      let cls = $('classSelect').value;
+      const num = $('numInput').value.normalize("NFKC").replace(/\D/g, "");
+      let name = $('nameInput').value.trim();
+      if (whoName) {
+        if (!pass) { alert("合言葉を入力してください。"); return; }
+        studentInfo = "ID:" + deviceId;                 // サーバー側で「端末」シートと照合して、ログにクラス_名前を書く
+        cls = whoName; name = "";
+      } else {
+        if (!num || !name || !pass) {
+          alert("出席番号・名前・合言葉をすべて入力してください。");
+          return;
+        }
+        name = num + "番 " + name;
+        studentInfo = cls + "_" + name + (deviceId ? "_ID:" + deviceId : "");   // 未登録の端末はIDも残す
       }
-      studentInfo = cls + "_" + name;
       passCode = pass;
-      $('userLabel').innerText = "参加者：" + cls + " " + name;
+      $('userLabel').innerText = "参加者：" + (cls + " " + name).trim();
       $('setupScreen').classList.add('hidden');
       $('chatScreen').classList.remove('hidden');
       unlockSpeech();   // ボタンを押した操作の中で音声を有効化（iPad対策）
