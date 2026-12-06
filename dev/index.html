@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI英会話レッスン</title>
+  <style>
+    body { font-family: -apple-system, sans-serif; max-width: 650px; margin: 15px auto; padding: 15px; background: #f0f4f8; }
+    h2 { text-align: center; color: #1a73e8; margin-top: 0; }
+    .card { background: #fff; border-radius: 12px; padding: 20px; border: 1px solid #d0d7de; }
+    .form-group { margin-bottom: 15px; }
+    label { display: block; font-weight: bold; margin-bottom: 5px; }
+    select, input[type="text"] { width: 100%; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+    #chat { background: #fff; border-radius: 12px; padding: 15px; height: 300px; overflow-y: auto; border: 1px solid #d0d7de; margin-bottom: 8px; }
+    .msg { margin: 10px 0; padding: 10px 14px; border-radius: 10px; line-height: 1.5; white-space: pre-wrap; max-width: 85%; }
+    .user { background: #d2e3fc; margin-left: auto; }
+    .ai { background: #f1f3f4; margin-right: auto; }
+    .play { display: inline-block; margin-top: 6px; padding: 4px 12px; font-size: 14px; border: 1px solid #dadce0; border-radius: 14px; background: #fff; cursor: pointer; }
+    button.primary { width: 100%; padding: 14px; font-size: 18px; font-weight: bold; background: #1a73e8; color: white; border: none; border-radius: 8px; cursor: pointer; }
+    button.primary:disabled { background: #9aa0a6; }
+    .text-box { display: flex; gap: 6px; margin-top: 8px; }
+    .text-box input { flex: 1; min-width: 0; }
+    button.send { padding: 10px 18px; font-size: 16px; background: #34a853; color: white; border: none; border-radius: 6px; cursor: pointer; }
+    button.redo { padding: 10px 12px; font-size: 15px; background: #fff; color: #b3261e; border: 1px solid #b3261e; border-radius: 6px; cursor: pointer; }
+    .speech-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 14px; }
+    .speech-bar label { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 0; font-weight: normal; }
+    button.stop-btn { padding: 6px 12px; font-size: 13px; background: #e8eaed; color: #202124; border: 1px solid #dadce0; border-radius: 6px; }
+    #status { font-size: 14px; color: #b3261e; min-height: 20px; margin: 4px 0; }
+    #frameWarn { background: #fff3cd; border: 1px solid #ffe08a; padding: 10px; border-radius: 8px; font-size: 13px; margin-bottom: 10px; }
+    #userLabel { font-size: 14px; color: #555; margin-bottom: 6px; }
+    details#settings { background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+    details#settings summary { cursor: pointer; font-size: 14px; color: #3c4043; }
+    .settings-body { margin-top: 10px; }
+    #topbar { position: sticky; top: 0; z-index: 20; background: #f0f4f8; padding: 6px 0 2px; }
+    details#settings[open] .settings-body { max-height: 55vh; overflow-y: auto; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <h2>AI English Talk（開発用）</h2>
+  <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
+
+  <div id="setupScreen" class="card">
+    <div id="whoBox" class="hidden" style="font-size:18px;font-weight:bold;margin-bottom:12px;"></div>
+    <div id="manualBox">
+    <div class="form-group">
+      <label>クラス</label>
+      <select id="classSelect">
+        <option value="1組">1組</option><option value="2組">2組</option>
+        <option value="3組">3組</option><option value="4組">4組</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>出席番号（数字）</label>
+      <input type="text" id="numInput" inputmode="numeric" pattern="[0-9]*" placeholder="例：15">
+    </div>
+    <div class="form-group">
+      <label>氏名</label>
+      <input type="text" id="nameInput" placeholder="例：たろう">
+    </div>
+    </div>
+    <div class="form-group">
+      <label>今日の合言葉（黒板を見て入力）</label>
+      <input type="text" id="passInput" placeholder="合言葉を入力">
+    </div>
+    <button class="primary" onclick="startLesson()">英会話をはじめる</button>
+  </div>
+
+  <div id="chatScreen" class="hidden">
+    <div id="topbar">
+    <div id="userLabel"></div>
+    <details id="settings">
+      <summary>⚙ 設定（読み上げ・送信・待ち時間）</summary>
+      <div class="settings-body">
+        <div class="speech-bar">
+          <label><input id="autoSpeakToggle" type="checkbox" checked> 返答を自動で読み上げる</label>
+          <button type="button" class="stop-btn" onclick="stopSpeaking()">読み上げ停止</button>
+        </div>
+        <div class="speech-bar">
+          <label><input id="confirmToggle" type="checkbox" checked> 🎤で聞き取った結果を、確認してから送る</label>
+        </div>
+        <div class="speech-bar">
+          <label><input id="autoSendToggle" type="checkbox" checked> キーボードの🎤で話したあと、自動で送信する</label>
+        </div>
+        <div class="speech-bar">
+          <label>話し終わるまでの待ち時間：
+            <select id="waitSelect" style="width:auto; padding:6px; font-size:14px;">
+              <option value="2000">2秒</option>
+              <option value="3000" selected>3秒</option>
+              <option value="5000">5秒</option>
+              <option value="8000">8秒</option>
+            </select>
+          </label>
+        </div>
+        <div class="speech-bar">
+          <label style="flex:1;">声：
+            <select id="voiceSelect" style="width:auto; max-width:230px; padding:6px; font-size:14px;"></select>
+          </label>
+          <button type="button" class="stop-btn" onclick="testVoice()">試し聞き</button>
+        </div>
+      </div>
+    </details>
+    </div>
+    <div id="chat">
+      <div class="msg ai">Hello! Let's talk in English!</div>
+    </div>
+    <div id="status"></div>
+    <button id="micBtn" class="primary" onclick="startListening()">🎤 押して英語で話す</button>
+    <div class="text-box">
+      <input type="text" id="textInput" placeholder="ここをタップ → キーボードの🎤で話す／英語を入力" lang="en" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="send">
+      <button id="redoBtn" type="button" class="redo" onclick="redoInput()">やり直す</button>
+      <button class="send" type="button" onclick="sendText()">送信</button>
+    </div>
+  </div>
+
+  <script>
+    // ★★ ここを自分のGASウェブアプリのURL（…/exec）に書き換える ★★
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbwXoUzVQqnD8seoe98NCrXiix-fTaLlrFaqz4HDS_XKqSuaijpyrGHbtF7tkDKj6xa61Q/exec";
+
+    const MIC_LABEL = "🎤 押して英語で話す";
+    const FIRST_WAIT_MS = 10000;   // 話し始めるまでに待つ時間（考える時間）
+    const MAX_MS = 40000;          // 1回の聞き取りの上限
+    // iPad / iPhone（iPadOSは「Mac」と名乗るので、タッチ画面の有無でも判定する）
+    const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+    let history = "";
+    let studentInfo = "";
+    let passCode = "";
+    let currentUtterances = [];
+    let busy = false;            // AIの返事を待っている間 true
+
+    const $ = function (id) { return document.getElementById(id); };
+
+    // info=true のときは青（案内）、そうでなければ赤（エラー）
+    function setStatus(msg, info) {
+      const el = $('status');
+      el.style.color = info ? '#1a73e8' : '#b3261e';
+      el.innerText = msg || "";
+    }
+
+    // iframeの中だとマイクが使えないので警告を出す
+    if (window.self !== window.top) { $('frameWarn').classList.remove('hidden'); }
+
+    // Jamfなどから渡される ?id=（端末ID）で、クラス・名前を自動で入れる。分からなければ手入力のまま
+    let deviceId = "", whoName = "";
+    try { deviceId = (new URLSearchParams(location.search).get("id") || "").trim(); } catch (e) {}
+    if (deviceId && !/^\$/.test(deviceId)) {      // "$SERIALNUMBER" のまま届いた場合（置き換わっていない）は使わない
+      $('whoBox').innerText = "確認中…"; $('whoBox').classList.remove('hidden');
+      fetch(GAS_URL, { method: 'POST', body: JSON.stringify({ action: "who", id: deviceId }) })
+        .then(function (r) { return r.json(); })
+        .then(function (w) {
+          if (w && w.found) {
+            whoName = (w.cls + " " + (w.num !== "" && w.num != null ? w.num + "番 " : "") + w.name).trim();
+            $('whoBox').innerText = whoName + " さん";
+            $('whoBox').classList.remove('hidden');
+            $('manualBox').classList.add('hidden');
+          } else { $('whoBox').classList.add('hidden'); }
+        })
+        .catch(function () { $('whoBox').classList.add('hidden'); });
+    }
+
+    function startLesson() {
+      const pass = $('passInput').value.trim();
+      let cls = $('classSelect').value;
+      const num = $('numInput').value.normalize("NFKC").replace(/\D/g, "");
+      let name = $('nameInput').value.trim();
+      if (whoName) {
+        if (!pass) { alert("合言葉を入力してください。"); return; }
+        studentInfo = "ID:" + deviceId;                 // サーバー側で「端末」シートと照合して、ログにクラス_名前を書く
+        cls = whoName; name = "";
+      } else {
+        if (!num || !name || !pass) {
+          alert("出席番号・名前・合言葉をすべて入力してください。");
+          return;
+        }
+        name = num + "番 " + name;
+        studentInfo = cls + "_" + name + (deviceId ? "_ID:" + deviceId : "");   // 未登録の端末はIDも残す
+      }
+      passCode = pass;
+      $('userLabel').innerText = "参加者：" + (cls + " " + name).trim();
+      $('setupScreen').classList.add('hidden');
+      $('chatScreen').classList.remove('hidden');
+      unlockSpeech();   // ボタンを押した操作の中で音声を有効化（iPad対策）
+      try { fetch(GAS_URL, { mode: 'no-cors' }); } catch (e) {}   // GASを先に起こして、最初の返事を速くする
+    }
+
+    // ⚙設定の内容（読み上げ・確認・自動送信・待ち時間）をこの端末に覚えておく
+    (function () {
+      const ids = ['autoSpeakToggle', 'confirmToggle', 'autoSendToggle', 'waitSelect'];
+      ids.forEach(function (id) {
+        const el = $(id); if (!el) return;
+        const key = 'opt_' + id;
+        try {
+          const v = localStorage.getItem(key);
+          if (v !== null) { if (el.type === 'checkbox') el.checked = (v === '1'); else el.value = v; }
+        } catch (e) {}
+        el.addEventListener('change', function () {
+          try { localStorage.setItem(key, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value); } catch (e) {}
+        });
+      });
+    })();
+
+    function refreshButtons() {
+      const mic = $('micBtn');
+      mic.disabled = busy;
+      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (currentRec ? "⏹ 話し終わったら、ここをタップ" : MIC_LABEL);
+    }
+
+    // ---------- 🎤ボタン：ブラウザの音声認識 ----------
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let currentRec = null;   // 聞き取り中（もう一度タップで終了するために保持）
+
+    // 聞き取り結果の組み立て：毎回、結果の一覧「全体」から作り直す（足し算しない）。
+    // Androidで同じ文が3回入る問題への対策として、同じ文・前の文を含む文は1つにまとめる。
+    function transcriptFrom(results) {
+      const norm = function (s) { return s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim(); };
+      const segs = [];
+      for (let i = 0; i < results.length; i++) {
+        const t = (results[i][0].transcript || "").trim();
+        if (!t) continue;
+        const last = segs[segs.length - 1];
+        if (last) {
+          const a = norm(last), b = norm(t);
+          if (a === b || (b && a.endsWith(b))) continue;       // 同じ文、または直前の文の後ろ部分と同じ
+          if (a && b.startsWith(a)) { segs[segs.length - 1] = t; continue; }   // 直前の文を含む長い文 → 置き換え
+        }
+        segs.push(t);
+      }
+      return segs.join(" ");
+    }
+
+    function startListening() {
+      // 聞き取り中にもう一度タップ＝「話し終わった」
+      if (currentRec) { currentRec._userStop = true; try { currentRec.stop(); } catch (e) {} return; }
+      if (busy) return;
+
+      if (!SR) {
+        setStatus("このブラウザは音声認識に対応していません。下の入力欄をタップして、キーボードの 🎤 を使ってください。");
+        return;
+      }
+      // iPad対策：読み上げ中・キーボード表示中だと、マイクが働かないことがあるので、先に止める／閉じる
+      stopSpeaking();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      cancelAutoSend();
+      setStatus("");
+      runSession({ t0: Date.now(), restarts: 0, startRetries: 0 });
+    }
+
+    // 1回分の聞き取り。声が出る前に終わってしまったとき（考え中）は、自動でやり直して待ち続ける
+    function runSession(ctx) {
+      const rec = new SR();   // iPad対策：押すたびに新しいオブジェクトを作る
+      rec.lang = 'en-US';
+      rec.interimResults = true;     // 話している途中の文字も受け取る
+      rec.continuous = IS_IOS;       // iPad: 間があいてもすぐ終わらせない ／ Android・PC: 1回の発話で終える（文が重複する不具合を避ける）
+      currentRec = rec;
+
+      const waitMs = parseInt($('waitSelect').value, 10) || 3000;   // 話し終わりとみなす無音の長さ
+      let latest = "", timer = null, maxTimer = null, watchdog = null, started = false, finished = false;
+
+      const clearTimers = function () { clearTimeout(timer); clearTimeout(maxTimer); clearTimeout(watchdog); };
+      const arm = function (ms) {
+        clearTimeout(timer);
+        timer = setTimeout(function () { try { rec.stop(); } catch (e) {} }, ms);
+      };
+      const end = function () {            // 終了処理（ボタンの表示を戻す）
+        finished = true;
+        clearTimers();
+        if (currentRec === rec) currentRec = null;
+        refreshButtons();
+      };
+
+      const finish = function () {
+        end();
+        const heard = latest.replace(/\s+/g, " ").trim();
+        if (!heard) {
+          setStatus("声が聞こえませんでした。もう一度ボタンを押して話してください。");
+          return;
+        }
+        if ($('confirmToggle').checked) {
+          // 入力欄に入れて、直してから送信できるようにする（次に話し直すと、この文字は置き換わる）
+          $('textInput').value = heard;
+          setStatus("聞き取り結果：「" + heard + "」 合っていれば［送信］。ちがうときは、もう一度ボタンを押して話し直してね。", true);
+        } else {
+          setStatus("");
+          processUserMessage(heard);
+        }
+      };
+
+      rec.onstart = function () {
+        started = true;
+        clearTimeout(watchdog);
+        arm(FIRST_WAIT_MS);
+        setStatus("👂 聞いています。英語で話してください。", true);
+      };
+      rec.onresult = function (event) {
+        latest = transcriptFrom(event.results);
+        if (latest) {
+          setStatus("👂 聞き取り中：" + latest, true);
+          if (rec.continuous) arm(waitMs);   // 声が聞こえるたびに、待ち時間をやり直す
+        }
+      };
+      rec.onerror = function (event) {
+        if (event.error === 'no-speech' || event.error === 'aborted') return;   // 終了時の処理（onend）に任せる
+        if (finished) return;
+        let hint = "";
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+          hint = "マイクまたは音声認識が許可されていません。iPadの「設定」→「一般」→「キーボード」→「音声入力」をオンにし、SafariのマイクをOKにしてください。";
+        } else if (event.error === 'network') {
+          hint = "音声認識のネットワークエラーです。";
+        }
+        end();
+        setStatus("音声認識エラー(" + event.error + ") " + hint + " 下の入力欄をタップして、キーボードの 🎤 も使えます。");
+      };
+      rec.onend = function () {
+        if (finished) return;
+        // 何も聞き取れないまま終わった（考えている途中など）：待ち時間の範囲内なら、自動でもう一度聞き始める
+        if (!latest && !rec._userStop && (Date.now() - ctx.t0) < FIRST_WAIT_MS && ctx.restarts < 6) {
+          clearTimers();
+          ctx.restarts++;
+          try { runSession(ctx); return; } catch (e) { /* 始められなければ、下の終了処理へ */ }
+        }
+        finish();
+      };
+
+      maxTimer = setTimeout(function () { try { rec.stop(); } catch (e) {} }, MAX_MS);
+      // 始まらないとき（iPadで反応がないとき）：2.5秒たっても開始されなければ、1回だけ自動でやり直す
+      watchdog = setTimeout(function () {
+        if (started || finished) return;
+        rec.onend = rec.onerror = rec.onresult = rec.onstart = null;
+        try { rec.abort(); } catch (e) {}
+        clearTimers();
+        if (ctx.startRetries < 1) {
+          ctx.startRetries++;
+          try { runSession(ctx); return; } catch (e) {}
+        }
+        end();
+        setStatus("音声認識が始まりませんでした。もう一度🎤を押すか、下の入力欄をタップして、キーボードの 🎤 を使ってください。");
+      }, 2500);
+
+      refreshButtons();
+      try {
+        rec.start();
+      } catch (e) {
+        end();
+        setStatus("音声認識を開始できません: " + e.message + " 下の入力欄をタップして、キーボードの 🎤 を使ってください。");
+      }
+    }
+
+    // ---------- 入力欄：キーボードの🎤で話す → 入力が止まったら自動送信 ----------
+    let autoSendTimer = null;
+    let editedByKey = false;   // 指で文字を打った・消した場合は、自動送信しない（直している途中で送られないように）
+
+    function cancelAutoSend() {
+      clearInterval(autoSendTimer);
+      autoSendTimer = null;
+    }
+
+    // ［やり直す］：入力欄の文字と、送信までのカウントダウンを消す
+    function redoInput() {
+      cancelAutoSend();
+      editedByKey = false;
+      $('textInput').value = "";
+      setStatus("もう一度、🎤ボタンを押すか、入力欄をタップして話してね。", true);
+    }
+
+    function startCountdown() {
+      cancelAutoSend();
+      const waitMs = Math.max(2000, parseInt($('waitSelect').value, 10) || 3000);
+      const deadline = Date.now() + waitMs;   // 新しい文字が入るたびに、deadline はやり直される
+      const tick = function () {
+        const left = deadline - Date.now();
+        if (left <= 0) {
+          cancelAutoSend();
+          if (!busy && $('textInput').value.trim().length >= 2) sendText();
+          return;
+        }
+        setStatus("✅ あと " + Math.ceil(left / 1000) + " 秒で送信します。やり直すときは［やり直す］を押してね。", true);
+      };
+      tick();
+      autoSendTimer = setInterval(tick, 250);
+    }
+
+    (function setupInput() {
+      const t = $('textInput');
+      t.addEventListener('input', function () {
+        if (!t.value.trim()) { cancelAutoSend(); editedByKey = false; return; }
+        if (editedByKey || !$('autoSendToggle').checked) {
+          cancelAutoSend();
+          setStatus("直したら［送信］を押してね。", true);
+          return;
+        }
+        startCountdown();
+      });
+      t.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); sendText(); return; }
+        // 指で打った・消したときだけ「直している」とみなす（音声入力の文字には反応しない）
+        if (e.key === 'Backspace' || e.key === 'Delete' || (e.key && e.key.length === 1)) {
+          editedByKey = true;
+          cancelAutoSend();
+        }
+      });
+      // キーボードが出たとき、入力欄が隠れないようにする
+      t.addEventListener('focus', function () {
+        setTimeout(function () { try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }, 300);
+      });
+    })();
+
+    function sendText() {
+      const input = $('textInput');
+      const text = input.value.trim();
+      if (!text || busy) return;
+      unlockSpeech();
+      cancelAutoSend();
+      editedByKey = false;
+      input.value = "";
+      input.blur();   // キーボードを閉じる（音声入力も終わる）。毎回同じ動きにするため
+      processUserMessage(text);
+    }
+
+    // ---------- GASへ送信 ----------
+    function processUserMessage(text) {
+      addMessage(text, 'user');
+      busy = true;
+      refreshButtons();
+
+      // 待っている間に「…」の吹き出しを出して、体感の待ち時間を短くする
+      const chat = $('chat');
+      const thinking = document.createElement('div');
+      thinking.className = 'msg ai';
+      thinking.innerText = '…';
+      chat.appendChild(thinking);
+      chat.scrollTop = chat.scrollHeight;
+      const removeThinking = function () { if (thinking.parentNode) thinking.parentNode.removeChild(thinking); };
+      const done = function () { busy = false; refreshButtons(); };
+
+      // Content-Typeを指定しない（text/plain）ことで、GAS側とのCORSの事前確認を避ける
+      fetch(GAS_URL, {
+        method: 'POST',
+        body: JSON.stringify({ userText: text, historyText: history, studentInfo: studentInfo, passCode: passCode })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          const reply = data.reply;
+          removeThinking();
+          addMessage(reply, 'ai');
+          if ($('autoSpeakToggle').checked) speakText(reply);
+          history += "Student: " + text + "\nAI: " + reply + "\n";
+          done();
+          setStatus("");
+        })
+        .catch(function (err) {
+          removeThinking();
+          done();
+          setStatus("通信エラー: " + err.message + "（GAS_URLが正しいか確認してください）");
+        });
+    }
+
+    function addMessage(text, sender) {
+      const chat = $('chat');
+      const div = document.createElement('div');
+      div.className = 'msg ' + sender;
+      div.appendChild(document.createTextNode(text));
+      if (sender === 'ai') {
+        // 🔊ボタン：生徒が自分で押した操作の中で再生するので、iPadでも確実に鳴る
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'play';
+        b.innerText = '🔊 もう一度聞く';
+        b.onclick = function () { speakText(text); };
+        div.appendChild(document.createElement('br'));
+        div.appendChild(b);
+      }
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    // 返答のうち日本語を含まない行（＝英語の部分）をすべてつなげる。2行目以降の英文も読み上げる
+    function englishOnly(text) {
+      return text.split('\n')
+        .map(function (l) { return l.replace(/[*#`]/g, '').trim(); })
+        .filter(function (l) { return l && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(l); })
+        .join(' ');
+    }
+
+    // ---------- 読み上げ ----------
+    let enVoice = null;
+    const BAD_VOICES = /Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Deranged|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Kathy|Princess|Ralph|Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley/i;
+    const GOOD_VOICES = /Samantha|Ava|Zoe|Allison|Nicky|Evan|Nathan|Tom|Susan|Joelle|Noelle|Aaron|Google US English/i;
+
+    function voiceScore(v) {
+      let sc = 0;
+      if (/Premium/i.test(v.name)) sc += 6;
+      if (/Enhanced|Siri/i.test(v.name)) sc += 4;
+      if (GOOD_VOICES.test(v.name)) sc += 2;
+      if (v.lang === 'en-US') sc += 1;
+      if (BAD_VOICES.test(v.name)) sc -= 10;
+      return sc;
+    }
+    function savedVoiceName() { try { return localStorage.getItem('voiceName') || ""; } catch (e) { return ""; } }
+
+    function loadVoice() {
+      if (!('speechSynthesis' in window)) return;
+      const all = window.speechSynthesis.getVoices().filter(function (v) { return v.lang && v.lang.toLowerCase().startsWith('en'); });
+      all.sort(function (a, b) { return voiceScore(b) - voiceScore(a); });
+      const sel = document.getElementById('voiceSelect');
+      sel.innerHTML = "";
+      all.forEach(function (v) {
+        const o = document.createElement('option');
+        o.value = v.name;
+        o.textContent = v.name + " (" + v.lang + ")";
+        sel.appendChild(o);
+      });
+      const saved = savedVoiceName();
+      if (saved && all.some(function (v) { return v.name === saved; })) sel.value = saved;
+      enVoice = all.find(function (v) { return v.name === sel.value; }) || all[0] || null;
+      sel.onchange = function () {
+        try { localStorage.setItem('voiceName', sel.value); } catch (e) {}
+        enVoice = all.find(function (v) { return v.name === sel.value; }) || null;
+      };
+    }
+    if ('speechSynthesis' in window) {
+      loadVoice();
+      window.speechSynthesis.onvoiceschanged = loadVoice;
+    }
+    function testVoice() { unlockSpeech(); speakText("Hello! Nice to meet you. How are you today?"); }
+
+    // iPad対策：ボタンを押した操作の中で、無音の発話を1回だけ流して音声を有効化する
+    let unlocked = false;
+    function unlockSpeech() {
+      if (unlocked || !('speechSynthesis' in window)) return;
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      u.lang = 'en-US';
+      window.speechSynthesis.speak(u);
+      unlocked = true;
+    }
+
+    function stopSpeaking() {
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        currentUtterances = [];
+      }
+    }
+
+    function speakText(text) {
+      if (!('speechSynthesis' in window) || !text) {
+        setStatus("このブラウザは読み上げに対応していません。");
+        return;
+      }
+      const englishPart = englishOnly(text);
+      if (!englishPart) return;
+
+      const ss = window.speechSynthesis;
+      // iPad対策：cancel()の直後にspeak()すると音が出ないことがあるので、再生中のときだけcancelして少し待つ
+      const wasBusy = ss.speaking || ss.pending;
+      if (wasBusy) ss.cancel();
+
+      setTimeout(function () {
+        if (ss.paused) ss.resume();
+        const sentences = englishPart.match(/[^.!?]+[.!?]?/g) || [englishPart];
+        currentUtterances = [];
+        sentences.forEach(function (part) {
+          const clean = part.trim();
+          if (!clean) return;
+          const u = new SpeechSynthesisUtterance(clean);
+          u.lang = 'en-US';
+          u.rate = 0.9;
+          if (enVoice) u.voice = enVoice;
+          u.onerror = function (e) { setStatus("読み上げエラー(" + e.error + ")"); };
+          currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
+          ss.speak(u);
+        });
+      }, wasBusy ? 150 : 0);
+    }
+  </script>
+</body>
+</html>
