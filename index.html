@@ -99,10 +99,22 @@
           </label>
         </div>
         <div class="speech-bar">
+          <label>読み上げの速さ：
+            <select id="speedSelect" style="width:auto; padding:6px; font-size:14px;">
+              <option value="slow">ゆっくり</option>
+              <option value="normal" selected>ふつう</option>
+              <option value="fast">はやい</option>
+            </select>
+          </label>
+        </div>
+        <div class="speech-bar">
           <label style="flex:1;">声：
             <select id="voiceSelect" style="width:auto; max-width:230px; padding:6px; font-size:14px;"></select>
           </label>
           <button type="button" class="stop-btn" onclick="testVoice()">試し聞き</button>
+        </div>
+        <div id="nonIosHint" class="hidden" style="font-size:12px; color:#555; padding:4px 2px;">
+          ※ iPad以外（Androidなど）では、「話し終わるまでの待ち時間」は使えません。話し終わったら、続きを話すときにもう一度🎤ボタンを押すと、文が足されます。聞き取り結果は、必ず確認してから送ります。
         </div>
       </div>
     </details>
@@ -121,11 +133,23 @@
 
   <script>
     // ★★ ここを自分のGASウェブアプリのURL（…/exec）に書き換える ★★
-    const GAS_URL = "https://script.google.com/macros/s/AKfycbzajobcr4m-YdKNQKEuN-Ny2vC2n9wPObgLAqwtTeI99QM0hh-rc1lRdnL8_hsfzUnYrw/exec";
+    const GAS_URL = "https://script.google.com/macros/s/AKfycbwXoUzVQqnD8seoe98NCrXiix-fTaLlrFaqz4HDS_XKqSuaijpyrGHbtF7tkDKj6xa61Q/exec";
 
     const MIC_LABEL = "🎤 押して英語で話す";
     const FIRST_WAIT_MS = 10000;   // 話し始めるまでに待つ時間（考える時間）
     const MAX_MS = 40000;          // 1回の聞き取りの上限
+
+    // ===================== 読み上げの速さ（先生が調整できます）=====================
+    // ⚙設定の「読み上げの速さ」の3つの選択肢に、それぞれこの数値が使われます。
+    //   ゆっくり … SPEED_SLOW   （0.7）
+    //   ふつう   … SPEED_NORMAL （0.8）　← 初期値
+    //   はやい   … SPEED_FAST   （0.9）
+    // 数値が小さいほどゆっくり、大きいほど速くなります（1.0が標準の速さ。0.5〜1.2くらいが目安）。
+    // 変えたいときは、下の3つの数字だけを書き換えてください。
+    const SPEED_SLOW = 0.7;
+    const SPEED_NORMAL = 0.8;
+    const SPEED_FAST = 0.9;
+    // =============================================================================
     // iPad / iPhone（iPadOSは「Mac」と名乗るので、タッチ画面の有無でも判定する）
     const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -150,6 +174,7 @@
     // Jamfなどから渡される ?id=（端末ID）で、クラス・名前を自動で入れる。分からなければ手入力のまま
     let deviceId = "", whoName = "";
     try { deviceId = (new URLSearchParams(location.search).get("id") || "").trim(); } catch (e) {}
+    if (/^\$/.test(deviceId) || /^%24/i.test(deviceId)) deviceId = "";   // "$DEVICENAME" のまま届いた（置き換わっていない）ときは、端末IDなしとして扱う（手入力のみ）
     if (deviceId && !/^\$/.test(deviceId)) {      // "$SERIALNUMBER" のまま届いた場合（置き換わっていない）は使わない
       $('whoBox').innerText = "確認中…"; $('whoBox').classList.remove('hidden');
       fetch(GAS_URL, { method: 'POST', body: JSON.stringify({ action: "who", id: deviceId }) })
@@ -192,7 +217,7 @@
 
     // ⚙設定の内容（読み上げ・確認・自動送信・待ち時間）をこの端末に覚えておく
     (function () {
-      const ids = ['autoSpeakToggle', 'confirmToggle', 'autoSendToggle', 'waitSelect'];
+      const ids = ['autoSpeakToggle', 'confirmToggle', 'autoSendToggle', 'waitSelect', 'speedSelect'];
       ids.forEach(function (id) {
         const el = $(id); if (!el) return;
         const key = 'opt_' + id;
@@ -206,10 +231,24 @@
       });
     })();
 
+    // 読み上げの速さ：⚙設定の選択 → 上の SPEED_* の数値
+    function speechRate() {
+      const v = $('speedSelect') ? $('speedSelect').value : "normal";
+      return v === "slow" ? SPEED_SLOW : (v === "fast" ? SPEED_FAST : SPEED_NORMAL);
+    }
+
+    // iPad以外：聞き取り結果は必ず確認してから送る（間があいただけで送られないように）。説明も出す
+    if (!IS_IOS) {
+      $('confirmToggle').checked = true;
+      $('confirmToggle').disabled = true;
+      $('nonIosHint').classList.remove('hidden');
+    }
+
     function refreshButtons() {
       const mic = $('micBtn');
       mic.disabled = busy;
-      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (currentRec ? "⏹ 話し終わったら、ここをタップ" : MIC_LABEL);
+      const hasText = !IS_IOS && $('textInput').value.trim().length > 0;   // iPad以外：入力欄に文があれば「続きを話す」
+      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
     }
 
     // ---------- 🎤ボタン：ブラウザの音声認識 ----------
@@ -249,7 +288,7 @@
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       cancelAutoSend();
       setStatus("");
-      runSession({ t0: Date.now(), restarts: 0, startRetries: 0 });
+      runSession({ t0: Date.now(), restarts: 0, startRetries: 0, base: IS_IOS ? "" : $('textInput').value.trim() });   // base：iPad以外は、入力欄の今の文（続きを足すため）
     }
 
     // 1回分の聞き取り。声が出る前に終わってしまったとき（考え中）は、自動でやり直して待ち続ける
@@ -277,15 +316,19 @@
 
       const finish = function () {
         end();
-        const heard = latest.replace(/\s+/g, " ").trim();
+        let heard = latest.replace(/\s+/g, " ").trim();
         if (!heard) {
           setStatus("声が聞こえませんでした。もう一度ボタンを押して話してください。");
           return;
         }
-        if ($('confirmToggle').checked) {
+        if (!IS_IOS && ctx.base) heard = (ctx.base + " " + heard).replace(/\s+/g, " ").trim();   // iPad以外：前の文に続きを足す
+        if ($('confirmToggle').checked || !IS_IOS) {
           // 入力欄に入れて、直してから送信できるようにする（次に話し直すと、この文字は置き換わる）
           $('textInput').value = heard;
-          setStatus("聞き取り結果：「" + heard + "」 合っていれば［送信］。ちがうときは、もう一度ボタンを押して話し直してね。", true);
+          setStatus(IS_IOS
+            ? "聞き取り結果：「" + heard + "」 合っていれば［送信］。ちがうときは、もう一度ボタンを押して話し直してね。"
+            : "聞き取り結果：「" + heard + "」 続けて話すときは、もう一度🎤ボタンを押してね（文が足されます）。合っていれば［送信］、ちがうときは［やり直す］。", true);
+          refreshButtons();
         } else {
           setStatus("");
           processUserMessage(heard);
@@ -366,6 +409,7 @@
       cancelAutoSend();
       editedByKey = false;
       $('textInput').value = "";
+      refreshButtons();
       setStatus("もう一度、🎤ボタンを押すか、入力欄をタップして話してね。", true);
     }
 
@@ -388,6 +432,7 @@
 
     (function setupInput() {
       const t = $('textInput');
+      t.addEventListener('input', refreshButtons);   // iPad以外：入力欄に文があるときは、ボタンを「続きを話す」にする
       t.addEventListener('input', function () {
         if (!t.value.trim()) { cancelAutoSend(); editedByKey = false; return; }
         if (editedByKey || !$('autoSendToggle').checked) {
@@ -570,7 +615,7 @@
           if (!clean) return;
           const u = new SpeechSynthesisUtterance(clean);
           u.lang = 'en-US';
-          u.rate = 0.9;
+          u.rate = speechRate();   // 速さは ⚙設定の「読み上げの速さ」（SPEED_SLOW / SPEED_NORMAL / SPEED_FAST）
           if (enVoice) u.voice = enVoice;
           u.onerror = function (e) { setStatus("読み上げエラー(" + e.error + ")"); };
           currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
