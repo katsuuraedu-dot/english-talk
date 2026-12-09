@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk 開発用</h2>
+  <h2>AI English Talk 開発版</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -96,7 +96,6 @@
               <option value="3000" selected>3秒</option>
               <option value="5000">5秒</option>
               <option value="8000">8秒</option>
-                <option value="12000">12秒</option>
             </select>
           </label>
         </div>
@@ -154,6 +153,8 @@
     // =============================================================================
     // iPad / iPhone（iPadOSは「Mac」と名乗るので、タッチ画面の有無でも判定する）
     const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     let history = "";
     let studentInfo = "";
@@ -327,11 +328,11 @@
       const rec = new SR();   // iPad対策：押すたびに新しいオブジェクトを作る
       rec.lang = 'en-US';
       rec.interimResults = true;     // 話している途中の文字も受け取る
-      rec.continuous = IS_IOS;       // iPad: 間があいてもすぐ終わらせない ／ Android・PC: 1回の発話で終える（文が重複する不具合を避ける）
+      rec.continuous = false;       // iPad: 間があいてもすぐ終わらせない ／ Android・PC: 1回の発話で終える（文が重複する不具合を避ける）
       currentRec = rec;
       lastRec = rec;
 
-      const waitMs = Math.max(5000, parseInt($('waitSelect').value, 10) || 5000);   // 話し終わりとみなす無音の長さ
+      const waitMs = parseInt($('waitSelect').value, 10) || 3000;   // 話し終わりとみなす無音の長さ
       let latest = "", timer = null, maxTimer = null, watchdog = null, started = false, finished = false;
 
       const clearTimers = function () { clearTimeout(timer); clearTimeout(maxTimer); clearTimeout(watchdog); };
