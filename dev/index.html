@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk 開発用</h2>
+  <h2>AI English Talk 開発版</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -124,6 +124,8 @@
       <div class="msg ai">Hello! Let's talk in English!</div>
     </div>
     <div id="status"></div>
+    <pre id="dbg" class="hidden" style="font-size:11px; max-height:130px; overflow:auto; background:#fff; border:1px solid #ccc; padding:4px; margin:4px 0; white-space:pre-wrap;"></pre>
+    <button id="resetBtn" type="button" class="redo hidden" style="width:100%; margin-bottom:8px;" onclick="hardReset()">🔄 音声認識をリセットする（会話は消えません）</button>
     <button id="micBtn" class="primary" onclick="startListening()">🎤 押して英語で話す</button>
     <div class="text-box">
       <input type="text" id="textInput" placeholder="ここをタップ → キーボードの🎤で話す／英語を入力" lang="en" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="send">
@@ -153,6 +155,22 @@
     // =============================================================================
     // iPad / iPhone（iPadOSは「Mac」と名乗るので、タッチ画面の有無でも判定する）
     const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+    // ---- 先生用の確認機能（URLの最後に付けて使う。生徒には使わせない）----
+    //   ?debug=1  … 音声認識の動きを、画面の下に表示する（うまく動かないときの原因調べ用）
+    //   &cont=0   … iPadでも、「1回の発話ごとに終える」方式（Androidと同じ）で試す
+    const DEBUG = /[?&]debug=1/.test(location.search);
+    const IOS_CONTINUOUS = !/[?&]cont=0/.test(location.search);
+    const CONTINUOUS = IS_IOS && IOS_CONTINUOUS;   // iPad：間があいてもすぐ終わらせない方式
+    const APPEND_MODE = !CONTINUOUS;               // 「続きを足す」方式（Android・PC、または cont=0 のiPad）
+    const t00 = Date.now();
+    function dbg(msg) {
+      if (!DEBUG) return;
+      const el = $('dbg');
+      el.classList.remove('hidden');
+      el.textContent += ((Date.now() - t00) / 1000).toFixed(1) + "s " + msg + "\n";
+      el.scrollTop = el.scrollHeight;
+    }
 
     let history = "";
     let studentInfo = "";
@@ -239,7 +257,7 @@
     }
 
     // iPad以外：聞き取り結果は必ず確認してから送る（間があいただけで送られないように）。説明も出す
-    if (!IS_IOS) {
+    if (APPEND_MODE) {
       $('confirmToggle').checked = true;
       $('confirmToggle').disabled = true;
       $('nonIosHint').classList.remove('hidden');
@@ -248,7 +266,8 @@
     function refreshButtons() {
       const mic = $('micBtn');
       mic.disabled = busy;
-      const hasText = !IS_IOS && $('textInput').value.trim().length > 0;   // iPad以外：入力欄に文があれば「続きを話す」
+      $('resetBtn').classList.toggle('hidden', failStreak < 2 || busy);   // 2回続けて聞き取れなかったときだけ、リセットのボタンを出す
+      const hasText = APPEND_MODE && $('textInput').value.trim().length > 0;   // iPad以外：入力欄に文があれば「続きを話す」
       mic.innerText = busy ? "🤖 AIが返事を考えています..." : (starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
     }
 
@@ -275,6 +294,8 @@
       return segs.join(" ");
     }
 
+    let failStreak = 0;      // 続けて聞き取れなかった回数（2回以上で、リセットのボタンを出す。1回以上で、次は念入りに準備する）
+    let lastTtsEndAt = 0;    // 直前の読み上げが終わった（止めた）時刻。iPadは、読み上げの直後だとマイクが働かないことがある
     let lastEndAt = 0;       // 直前の聞き取りが終わった時刻（iPadは、終了直後に始めると失敗しやすい）
     let starting = false;    // 開始の準備中（二重に始まらないようにする）
     let lastRec = null;      // 直前の聞き取りオブジェクト（残っていたら強制終了する）
@@ -292,6 +313,30 @@
       setTimeout(function () { if (!rec._ended && rec._forceEnd) rec._forceEnd(); }, 1500);
     }
 
+    // マイクを始める前の準備：読み上げが完全に終わるのを待ち、音声の切り替えが済むまで少し置く。
+    // strong=true（直前に聞き取れなかったとき）は、さらに長く置いて、マイクを一度だけ開け閉めして音声を切り替える
+    function prepareAudio(strong) {
+      return new Promise(function (resolve) {
+        const ss = ('speechSynthesis' in window) ? window.speechSynthesis : null;
+        const t0 = Date.now();
+        const settle = strong ? 1200 : 700;
+        const go = function () {
+          const wait = Math.max(150, settle - (Date.now() - lastTtsEndAt), 600 - (Date.now() - lastEndAt));
+          dbg("準備 " + Math.round(wait) + "ms待つ" + (strong ? "（念入り）" : ""));
+          setTimeout(function () {
+            if (!strong || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { resolve(); return; }
+            navigator.mediaDevices.getUserMedia({ audio: true })
+              .then(function (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); setTimeout(resolve, 500); })
+              .catch(function () { resolve(); });
+          }, wait);
+        };
+        (function tick() {
+          if (ss && (ss.speaking || ss.pending) && Date.now() - t0 < 2000) { setTimeout(tick, 100); return; }   // 読み上げが止まるまで（最大2秒）待つ
+          go();
+        })();
+      });
+    }
+
     function startListening() {
       // 聞き取り中にもう一度タップ＝「話し終わった」
       if (currentRec) { currentRec._userStop = true; stopRec(currentRec); return; }
@@ -301,24 +346,23 @@
         setStatus("このブラウザは音声認識に対応していません。下の入力欄をタップして、キーボードの 🎤 を使ってください。");
         return;
       }
+      unlockSpeech();   // この操作の中で、読み上げも使えるようにしておく（ページを読み込み直したあとも、読み上げが鳴るように）
       // iPad対策：読み上げ中・キーボード表示中だと、マイクが働かないことがあるので、先に止める／閉じる
-      const ss = ('speechSynthesis' in window) ? window.speechSynthesis : null;
-      const wasSpeaking = !!(ss && (ss.speaking || ss.pending));
       stopSpeaking();
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       cancelAutoSend();
       setStatus("");
       killRec(lastRec); lastRec = null;   // 前回の聞き取りが残っていたら完全に止める
-      // 読み上げの直後・前回の終了直後は、音声の切り替えが終わるまで少し待ってから始める（iPad対策）
-      const wait = Math.max(wasSpeaking ? 500 : 150, lastEndAt + 600 - Date.now());
-      const base = IS_IOS ? "" : $('textInput').value.trim();   // base：iPad以外は、入力欄の今の文（続きを足すため）
+      const base = APPEND_MODE ? $('textInput').value.trim() : "";   // base：「続きを足す」方式のときは、入力欄の今の文
+      const strong = failStreak >= 1;     // 直前に聞き取れなかったときは、念入りに準備する
       starting = true;
       refreshButtons();
-      setTimeout(function () {
+      dbg("🎤ボタン 開始準備（failStreak=" + failStreak + "）");
+      prepareAudio(strong).then(function () {
         starting = false;
         if (busy || currentRec) { refreshButtons(); return; }
         runSession({ t0: Date.now(), restarts: 0, startRetries: 0, base: base });
-      }, wait);
+      });
     }
 
     // 1回分の聞き取り。声が出る前に終わってしまったとき（考え中）は、自動でやり直して待ち続ける
@@ -326,7 +370,7 @@
       const rec = new SR();   // iPad対策：押すたびに新しいオブジェクトを作る
       rec.lang = 'en-US';
       rec.interimResults = true;     // 話している途中の文字も受け取る
-      rec.continuous = IS_IOS;       // iPad: 間があいてもすぐ終わらせない ／ Android・PC: 1回の発話で終える（文が重複する不具合を避ける）
+      rec.continuous = CONTINUOUS;   // iPad: 間があいてもすぐ終わらせない ／ Android・PC: 1回の発話で終える（文が重複する不具合を避ける）
       currentRec = rec;
       lastRec = rec;
 
@@ -361,14 +405,21 @@
         end();
         let heard = latest.replace(/\s+/g, " ").trim();
         if (!heard) {
-          setStatus("声が聞こえませんでした。もう一度ボタンを押して話してください。");
+          failStreak++;
+          refreshButtons();
+          dbg("結果なし（failStreak=" + failStreak + "）");
+          setStatus(failStreak >= 2
+            ? "続けて聞き取れませんでした。下の［音声認識をリセットする］を押すか、入力欄をタップして、キーボードの 🎤 を使ってください。"
+            : "声が聞こえませんでした。もう一度ボタンを押して話してください。");
           return;
         }
-        if (!IS_IOS && ctx.base) heard = (ctx.base + " " + heard).replace(/\s+/g, " ").trim();   // iPad以外：前の文に続きを足す
-        if ($('confirmToggle').checked || !IS_IOS) {
+        failStreak = 0;
+        dbg("聞き取り成功: " + heard);
+        if (APPEND_MODE && ctx.base) heard = (ctx.base + " " + heard).replace(/\s+/g, " ").trim();   // iPad以外：前の文に続きを足す
+        if ($('confirmToggle').checked || APPEND_MODE) {
           // 入力欄に入れて、直してから送信できるようにする（次に話し直すと、この文字は置き換わる）
           $('textInput').value = heard;
-          setStatus(IS_IOS
+          setStatus(!APPEND_MODE
             ? "聞き取り結果：「" + heard + "」 合っていれば［送信］。ちがうときは、もう一度ボタンを押して話し直してね。"
             : "聞き取り結果：「" + heard + "」 続けて話すときは、もう一度🎤ボタンを押してね（文が足されます）。合っていれば［送信］、ちがうときは［やり直す］。", true);
           refreshButtons();
@@ -386,7 +437,12 @@
         finish();
       };
 
+      rec.onaudiostart = function () { dbg("audiostart（マイク開始）"); };
+      rec.onsoundstart = function () { dbg("soundstart（音を検出）"); };
+      rec.onspeechstart = function () { dbg("speechstart（声を検出）"); };
+      rec.onspeechend = function () { dbg("speechend"); };
       rec.onstart = function () {
+        dbg("start（認識開始）");
         started = true;
         clearTimeout(watchdog);
         arm(FIRST_WAIT_MS);
@@ -394,12 +450,14 @@
       };
       rec.onresult = function (event) {
         latest = transcriptFrom(event.results);
+        dbg("result: " + latest);
         if (latest) {
           setStatus("👂 聞き取り中：" + latest, true);
           if (rec.continuous) arm(waitMs);   // 声が聞こえるたびに、待ち時間をやり直す
         }
       };
       rec.onerror = function (event) {
+        dbg("error: " + event.error);
         if (event.error === 'no-speech' || event.error === 'aborted') return;   // 終了時の処理（onend）に任せる
         if (finished) return;
         let hint = "";
@@ -410,10 +468,12 @@
         }
         rec._ended = true;
         killRec(rec);
+        failStreak++;
         end();
         setStatus("音声認識エラー(" + event.error + ") " + hint + " 下の入力欄をタップして、キーボードの 🎤 も使えます。");
       };
       rec.onend = function () {
+        dbg("end");
         rec._ended = true;
         if (finished) return;
         // 何も聞き取れないまま終わった（考えている途中など）：待ち時間の範囲内なら、少し待ってから、自動でもう一度聞き始める
@@ -440,7 +500,9 @@
           restartLater(700);
           return;
         }
+        failStreak++;
         end();
+        dbg("開始できず（failStreak=" + failStreak + "）");
         setStatus("音声認識が始まりませんでした。もう一度🎤を押すか、下の入力欄をタップして、キーボードの 🎤 を使ってください。");
       }, 3000);
 
@@ -571,7 +633,21 @@
       return /[\u3040-\u30ff\u4e00-\u9fff]/.test(l) || /^\s*tip\s*[:：]/i.test(l);
     }
 
+    const chatLog = [];   // 吹き出しの記録（リセットで読み込み直したあとに、会話を元に戻すため）
+
+    // 音声認識のリセット：ページを読み込み直して、会話を元に戻す（iPadの音声認識が固まったときの、最後の手段）
+    function hardReset() {
+      try {
+        sessionStorage.setItem('resume_v1', JSON.stringify({
+          studentInfo: studentInfo, passCode: passCode, history: history,
+          userLabel: $('userLabel').innerText, chatLog: chatLog.slice(-40)
+        }));
+      } catch (e) {}
+      location.reload();
+    }
+
     function addMessage(text, sender) {
+      chatLog.push({ text: text, sender: sender });
       const chat = $('chat');
       const div = document.createElement('div');
       div.className = 'msg ' + sender;
@@ -669,6 +745,7 @@
     function stopSpeaking() {
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel();
+        lastTtsEndAt = Date.now();
         currentUtterances = [];
       }
     }
@@ -697,12 +774,32 @@
           u.lang = 'en-US';
           u.rate = speechRate();   // 速さは ⚙設定の「読み上げの速さ」（SPEED_SLOW / SPEED_NORMAL / SPEED_FAST）
           if (enVoice) u.voice = enVoice;
-          u.onerror = function (e) { setStatus("読み上げエラー(" + e.error + ")"); };
+          u.onstart = function () { dbg("tts start"); };
+          u.onend = function () { lastTtsEndAt = Date.now(); dbg("tts end"); };
+          u.onerror = function (e) { lastTtsEndAt = Date.now(); if (e.error !== 'canceled' && e.error !== 'interrupted') setStatus("読み上げエラー(" + e.error + ")"); };
           currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
           ss.speak(u);
         });
       }, wasBusy ? 150 : 0);
     }
+
+    // リセット（hardReset）で読み込み直したあとは、会話の画面を元に戻す
+    (function restoreAfterReset() {
+      try {
+        const raw = sessionStorage.getItem('resume_v1');
+        if (!raw) return;
+        sessionStorage.removeItem('resume_v1');
+        const d = JSON.parse(raw);
+        if (!d || !d.studentInfo) return;
+        studentInfo = d.studentInfo; passCode = d.passCode || ""; history = d.history || "";
+        $('userLabel').innerText = d.userLabel || "";
+        $('setupScreen').classList.add('hidden');
+        $('chatScreen').classList.remove('hidden');
+        (d.chatLog || []).forEach(function (m) { addMessage(m.text, m.sender); });
+        setStatus("音声認識をリセットしました。🎤ボタンを押して、続きを話してください。", true);
+        dbg("リセット後に会話を復元");
+      } catch (e) {}
+    })();
   </script>
 </body>
 </html>
