@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk 開発版</h2>
+  <h2>AI English Talk 開発用</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -137,8 +137,8 @@
     const GAS_URL = "https://script.google.com/macros/s/AKfycbwXoUzVQqnD8seoe98NCrXiix-fTaLlrFaqz4HDS_XKqSuaijpyrGHbtF7tkDKj6xa61Q/exec";
 
     const MIC_LABEL = "🎤 押して英語で話す";
-    const FIRST_WAIT_MS = 15000;   // 話し始めるまでに待つ時間（考える時間）
-    const MAX_MS = 60000;          // 1回の聞き取りの上限
+    const FIRST_WAIT_MS = 10000;   // 話し始めるまでに待つ時間（考える時間）
+    const MAX_MS = 40000;          // 1回の聞き取りの上限
 
     // ===================== 読み上げの速さ（先生が調整できます）=====================
     // ⚙設定の「読み上げの速さ」の3つの選択肢に、それぞれこの数値が使われます。
@@ -153,8 +153,6 @@
     // =============================================================================
     // iPad / iPhone（iPadOSは「Mac」と名乗るので、タッチ画面の有無でも判定する）
     const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const IS_ANDROID = /Android/i.test(navigator.userAgent);
-const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     let history = "";
     let studentInfo = "";
@@ -328,7 +326,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       const rec = new SR();   // iPad対策：押すたびに新しいオブジェクトを作る
       rec.lang = 'en-US';
       rec.interimResults = true;     // 話している途中の文字も受け取る
-      rec.continuous = false;       // iPad: 間があいてもすぐ終わらせない ／ Android・PC: 1回の発話で終える（文が重複する不具合を避ける）
+      rec.continuous = IS_IOS;       // iPad: 間があいてもすぐ終わらせない ／ Android・PC: 1回の発話で終える（文が重複する不具合を避ける）
       currentRec = rec;
       lastRec = rec;
 
