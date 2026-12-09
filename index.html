@@ -47,7 +47,7 @@
     <div class="form-group">
       <label>学年</label>
       <select id="gradeSelect">
-        <option value="1年">1年</option><option value="2年">2年</option><option value="3年">3年</option>
+        <option value="1年">1年</option><option value="2年">2年</option><option value="3年">3年</option><option value="4年">4年（教員用）</option>
       </select>
     </div>
     <div class="form-group">
@@ -249,7 +249,7 @@
       const mic = $('micBtn');
       mic.disabled = busy;
       const hasText = !IS_IOS && $('textInput').value.trim().length > 0;   // iPad以外：入力欄に文があれば「続きを話す」
-      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
+      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
     }
 
     // ---------- 🎤ボタン：ブラウザの音声認識 ----------
@@ -275,21 +275,50 @@
       return segs.join(" ");
     }
 
+    let lastEndAt = 0;       // 直前の聞き取りが終わった時刻（iPadは、終了直後に始めると失敗しやすい）
+    let starting = false;    // 開始の準備中（二重に始まらないようにする）
+    let lastRec = null;      // 直前の聞き取りオブジェクト（残っていたら強制終了する）
+
+    // 聞き取りオブジェクトを完全に止める（イベントも外す）
+    function killRec(rec) {
+      if (!rec) return;
+      try { rec.onstart = rec.onresult = rec.onerror = rec.onend = null; } catch (e) {}
+      try { rec.abort(); } catch (e) {}
+    }
+
+    // stop()しても onend が来ないまま固まることがある（iPadの不具合）。1.5秒待って終わらなければ強制終了する
+    function stopRec(rec) {
+      try { rec.stop(); } catch (e) {}
+      setTimeout(function () { if (!rec._ended && rec._forceEnd) rec._forceEnd(); }, 1500);
+    }
+
     function startListening() {
       // 聞き取り中にもう一度タップ＝「話し終わった」
-      if (currentRec) { currentRec._userStop = true; try { currentRec.stop(); } catch (e) {} return; }
-      if (busy) return;
+      if (currentRec) { currentRec._userStop = true; stopRec(currentRec); return; }
+      if (busy || starting) return;
 
       if (!SR) {
         setStatus("このブラウザは音声認識に対応していません。下の入力欄をタップして、キーボードの 🎤 を使ってください。");
         return;
       }
       // iPad対策：読み上げ中・キーボード表示中だと、マイクが働かないことがあるので、先に止める／閉じる
+      const ss = ('speechSynthesis' in window) ? window.speechSynthesis : null;
+      const wasSpeaking = !!(ss && (ss.speaking || ss.pending));
       stopSpeaking();
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       cancelAutoSend();
       setStatus("");
-      runSession({ t0: Date.now(), restarts: 0, startRetries: 0, base: IS_IOS ? "" : $('textInput').value.trim() });   // base：iPad以外は、入力欄の今の文（続きを足すため）
+      killRec(lastRec); lastRec = null;   // 前回の聞き取りが残っていたら完全に止める
+      // 読み上げの直後・前回の終了直後は、音声の切り替えが終わるまで少し待ってから始める（iPad対策）
+      const wait = Math.max(wasSpeaking ? 500 : 150, lastEndAt + 600 - Date.now());
+      const base = IS_IOS ? "" : $('textInput').value.trim();   // base：iPad以外は、入力欄の今の文（続きを足すため）
+      starting = true;
+      refreshButtons();
+      setTimeout(function () {
+        starting = false;
+        if (busy || currentRec) { refreshButtons(); return; }
+        runSession({ t0: Date.now(), restarts: 0, startRetries: 0, base: base });
+      }, wait);
     }
 
     // 1回分の聞き取り。声が出る前に終わってしまったとき（考え中）は、自動でやり直して待ち続ける
@@ -299,6 +328,7 @@
       rec.interimResults = true;     // 話している途中の文字も受け取る
       rec.continuous = IS_IOS;       // iPad: 間があいてもすぐ終わらせない ／ Android・PC: 1回の発話で終える（文が重複する不具合を避ける）
       currentRec = rec;
+      lastRec = rec;
 
       const waitMs = parseInt($('waitSelect').value, 10) || 3000;   // 話し終わりとみなす無音の長さ
       let latest = "", timer = null, maxTimer = null, watchdog = null, started = false, finished = false;
@@ -306,13 +336,25 @@
       const clearTimers = function () { clearTimeout(timer); clearTimeout(maxTimer); clearTimeout(watchdog); };
       const arm = function (ms) {
         clearTimeout(timer);
-        timer = setTimeout(function () { try { rec.stop(); } catch (e) {} }, ms);
+        timer = setTimeout(function () { stopRec(rec); }, ms);
       };
       const end = function () {            // 終了処理（ボタンの表示を戻す）
         finished = true;
         clearTimers();
+        lastEndAt = Date.now();
         if (currentRec === rec) currentRec = null;
         refreshButtons();
+      };
+      // 少し待ってから、同じ条件でもう一度始める（すぐ始めると、iPadでは失敗しやすい）
+      const restartLater = function (ms) {
+        if (currentRec === rec) currentRec = null;
+        starting = true;
+        refreshButtons();
+        setTimeout(function () {
+          starting = false;
+          if (busy || currentRec) { refreshButtons(); return; }
+          try { runSession(ctx); } catch (e) { refreshButtons(); setStatus("音声認識を開始できません。もう一度🎤を押してください。"); }
+        }, ms);
       };
 
       const finish = function () {
@@ -334,6 +376,14 @@
           setStatus("");
           processUserMessage(heard);
         }
+      };
+
+      // onend が来ないまま固まったときの強制終了
+      rec._forceEnd = function () {
+        if (finished) return;
+        rec._ended = true;
+        killRec(rec);
+        finish();
       };
 
       rec.onstart = function () {
@@ -358,39 +408,48 @@
         } else if (event.error === 'network') {
           hint = "音声認識のネットワークエラーです。";
         }
+        rec._ended = true;
+        killRec(rec);
         end();
         setStatus("音声認識エラー(" + event.error + ") " + hint + " 下の入力欄をタップして、キーボードの 🎤 も使えます。");
       };
       rec.onend = function () {
+        rec._ended = true;
         if (finished) return;
-        // 何も聞き取れないまま終わった（考えている途中など）：待ち時間の範囲内なら、自動でもう一度聞き始める
+        // 何も聞き取れないまま終わった（考えている途中など）：待ち時間の範囲内なら、少し待ってから、自動でもう一度聞き始める
         if (!latest && !rec._userStop && (Date.now() - ctx.t0) < FIRST_WAIT_MS && ctx.restarts < 6) {
           clearTimers();
           ctx.restarts++;
-          try { runSession(ctx); return; } catch (e) { /* 始められなければ、下の終了処理へ */ }
+          lastEndAt = Date.now();
+          restartLater(400);
+          return;
         }
         finish();
       };
 
-      maxTimer = setTimeout(function () { try { rec.stop(); } catch (e) {} }, MAX_MS);
-      // 始まらないとき（iPadで反応がないとき）：2.5秒たっても開始されなければ、1回だけ自動でやり直す
+      maxTimer = setTimeout(function () { stopRec(rec); }, MAX_MS);
+      // 始まらないとき（iPadで反応がないとき）：3秒たっても開始されなければ、完全に止めてから、最大2回まで自動でやり直す
       watchdog = setTimeout(function () {
         if (started || finished) return;
-        rec.onend = rec.onerror = rec.onresult = rec.onstart = null;
-        try { rec.abort(); } catch (e) {}
+        rec._ended = true;
+        killRec(rec);
         clearTimers();
-        if (ctx.startRetries < 1) {
+        lastEndAt = Date.now();
+        if (ctx.startRetries < 2) {
           ctx.startRetries++;
-          try { runSession(ctx); return; } catch (e) {}
+          restartLater(700);
+          return;
         }
         end();
         setStatus("音声認識が始まりませんでした。もう一度🎤を押すか、下の入力欄をタップして、キーボードの 🎤 を使ってください。");
-      }, 2500);
+      }, 3000);
 
       refreshButtons();
       try {
         rec.start();
       } catch (e) {
+        rec._ended = true;
+        killRec(rec);
         end();
         setStatus("音声認識を開始できません: " + e.message + " 下の入力欄をタップして、キーボードの 🎤 を使ってください。");
       }
