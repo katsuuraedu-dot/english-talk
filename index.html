@@ -15,6 +15,7 @@
     .msg { margin: 10px 0; padding: 10px 14px; border-radius: 10px; line-height: 1.5; white-space: pre-wrap; max-width: 85%; }
     .user { background: #d2e3fc; margin-left: auto; }
     .ai { background: #f1f3f4; margin-right: auto; }
+    .advice { color: #137333; }   /* アドバイス（日本語、またはエキスパートの「Tip:」）の文字の色。変えるときは、この色のコードを書き換える */
     .play { display: inline-block; margin-top: 6px; padding: 4px 12px; font-size: 14px; border: 1px solid #dadce0; border-radius: 14px; background: #fff; cursor: pointer; }
     button.primary { width: 100%; padding: 14px; font-size: 18px; font-weight: bold; background: #1a73e8; color: white; border: none; border-radius: 8px; cursor: pointer; }
     button.primary:disabled { background: #9aa0a6; }
@@ -506,11 +507,31 @@
         });
     }
 
+    // アドバイスの行か：日本語を含む行、または「Tip:」で始まる行（エキスパートの英語のアドバイス）
+    function isAdviceLine(l) {
+      return /[\u3040-\u30ff\u4e00-\u9fff]/.test(l) || /^\s*tip\s*[:：]/i.test(l);
+    }
+
     function addMessage(text, sender) {
       const chat = $('chat');
       const div = document.createElement('div');
       div.className = 'msg ' + sender;
-      div.appendChild(document.createTextNode(text));
+      if (sender === 'ai') {
+        // アドバイスの行（日本語、または「Tip:」）は緑色にして、英語の返答と見分けやすくする
+        String(text).split('\n').forEach(function (line, i) {
+          if (i > 0) div.appendChild(document.createTextNode('\n'));
+          if (isAdviceLine(line)) {
+            const sp = document.createElement('span');
+            sp.className = 'advice';
+            sp.textContent = line;
+            div.appendChild(sp);
+          } else {
+            div.appendChild(document.createTextNode(line));
+          }
+        });
+      } else {
+        div.appendChild(document.createTextNode(text));
+      }
       if (sender === 'ai') {
         // 🔊ボタン：生徒が自分で押した操作の中で再生するので、iPadでも確実に鳴る
         const b = document.createElement('button');
@@ -529,7 +550,7 @@
     function englishOnly(text) {
       return text.split('\n')
         .map(function (l) { return l.replace(/[*#`]/g, '').trim(); })
-        .filter(function (l) { return l && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(l); })
+        .filter(function (l) { return l && !isAdviceLine(l); })
         .join(' ');
     }
 
