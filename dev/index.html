@@ -42,7 +42,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk test2</h2>
+  <h2>AI English Talk test3</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -130,7 +130,7 @@
     <div id="status"></div>
     <pre id="dbg" class="hidden" style="font-size:11px; max-height:130px; overflow:auto; background:#fff; border:1px solid #ccc; padding:4px; margin:4px 0; white-space:pre-wrap;"></pre>
     <button id="micBtn" class="primary" onclick="startListening()">🎤 押して英語で話す</button>
-    <div class="kbd-guide">⌨️ いちばん安定：下の入力欄をタップ → キーボードの 🎤 で話す。🎤ボタンが反応しないときも、こちらを使ってね。</div>
+    <div class="kbd-guide">⌨️ 話すとき：🎤ボタン（または下の入力欄）をタップ → キーボードの 🎤 で話す。話し終わると自動で送信されます。</div>
     <div class="text-box">
       <input type="text" id="textInput" placeholder="ここをタップ → キーボードの🎤で話す／英語を入力" lang="en" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="send">
       <button id="redoBtn" type="button" class="redo" onclick="redoInput()">やり直す</button>
@@ -145,7 +145,8 @@
     const MIC_LABEL = "🎤 押して英語で話す";
     // ---- 先生が調整できる設定 ----
     const NO_VOICE_MS = 6000;      // 🎤を押してマイクが始まってから、この時間（ミリ秒）たっても声を検出できないときは、「マイクが反応しない」と判断して、キーボードのマイクへ案内する（6000＝6秒。増やすと、考える時間が長くなる）
-    const NO_VOICE_RETRY = 1;      // 声を検出できなかったとき、自動でやり直す回数（1回ごとに NO_VOICE_MS かかる。0＝やり直さず、すぐ案内する）
+    const IPAD_MIC_BUTTON = "keyboard";   // iPadでの「押して英語で話す」ボタンの動き。"keyboard"＝入力欄を開いて、キーボードのマイクで話す（安定。推奨） ／ "speech"＝ブラウザの標準音声認識を使う（iPadでは、5〜6割の確率で反応しないことがある）
+    const NO_VOICE_RETRY = 0;      // （"speech"のときだけ有効）声を検出できなかったとき、自動でやり直す回数。実機では、やり直しても成功しなかったので 0（1回ごとに NO_VOICE_MS かかる）
     const KEYBOARD_FIRST = true;   // true：iPadで、キーボードのマイクを「いちばん安定する方法」として、画面に案内する（入力欄を目立たせる）
     const REUSE_RECOGNIZER = !/[?&]newrec=1/.test(location.search);   // true：音声認識の部品を使い回す（iPadの「1回おきに失敗する」対策の試行）。URLに &newrec=1 を付けると、毎回作り直す従来の動きに戻る
     const FIRST_WAIT_MS = 10000;   // 話し始めるまでに待つ時間（考える時間）
@@ -305,6 +306,17 @@
     function startListening() {
       // 聞き取り中にもう一度タップ＝「話し終わった」
       if (currentRec) { currentRec._userStop = true; try { currentRec.stop(); } catch (e) {} return; }
+      if (IS_IOS && IPAD_MIC_BUTTON === "keyboard") {      // キーボードのマイクで話す：ボタンを押した操作の中で入力欄を開く
+        if (busy) return;
+        stopSpeaking();
+        cancelAutoSend();
+        const ti = $('textInput');
+        ti.classList.add('attn');
+        setTimeout(function () { ti.classList.remove('attn'); }, 6000);
+        try { ti.focus(); } catch (e) {}
+        setStatus("⌨️ キーボードが出たら、キーボードの 🎤 を押して英語で話してね。話し終わると、自動で送信されます。", true);
+        return;
+      }
       if (ttsWaiter) { clearInterval(ttsWaiter); ttsWaiter = null; beginListening(); return; }   // 待っている間にもう一度押した＝すぐ始める
       if (busy) return;
 
