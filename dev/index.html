@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk test4</h2>
+  <h2>AI English Talk test5</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -62,8 +62,8 @@
       <input type="text" id="numInput" inputmode="numeric" pattern="[0-9]*" placeholder="例：15">
     </div>
     <div class="form-group">
-      <label>名前（ニックネームでもOK）</label>
-      <input type="text" id="nameInput" placeholder="例：たろう">
+      <label>氏名（フルネーム）</label>
+      <input type="text" id="nameInput" placeholder="例：山田 太郎">
     </div>
     </div>
     <div class="form-group">
@@ -124,6 +124,7 @@
       <div class="msg ai">Hello! Let's talk in English!</div>
     </div>
     <div id="status"></div>
+    <pre id="dbg" class="hidden" style="font-size:11px; max-height:130px; overflow:auto; background:#fff; border:1px solid #ccc; padding:4px; margin:4px 0; white-space:pre-wrap;"></pre>
     <button id="micBtn" class="primary" onclick="startListening()">🎤 押して英語で話す</button>
     <div class="text-box">
       <input type="text" id="textInput" placeholder="ここをタップ → キーボードの🎤で話す／英語を入力" lang="en" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="send">
@@ -137,6 +138,19 @@
     const GAS_URL = "https://script.google.com/macros/s/AKfycbwXoUzVQqnD8seoe98NCrXiix-fTaLlrFaqz4HDS_XKqSuaijpyrGHbtF7tkDKj6xa61Q/exec";
 
     const MIC_LABEL = "🎤 押して英語で話す";
+    const COOLDOWN_MS = 600;       // 直前の聞き取りが終わってから、次を始めるまでに最低限あける時間（ミリ秒）。iPadの失敗が多いときは増やして試す（例：1500）
+
+    // ---- 先生用の確認機能：URLの最後に &debug=1 を付けると、音声認識の動きを画面の下に表示する ----
+    const DEBUG = /[?&]debug=1/.test(location.search);
+    const t00 = Date.now();
+    function dbg(msg) {
+      if (!DEBUG) return;
+      const el = document.getElementById('dbg');
+      el.classList.remove('hidden');
+      el.textContent += ((Date.now() - t00) / 1000).toFixed(1) + "s " + msg + "\n";
+      el.scrollTop = el.scrollHeight;
+    }
+    if (DEBUG) setTimeout(function () { dbg("端末: " + navigator.userAgent); }, 0);
     const FIRST_WAIT_MS = 15000;   // 話し始めるまでに待つ時間（考える時間）
     const MAX_MS = 60000;          // 1回の聞き取りの上限
 
@@ -204,7 +218,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         cls = whoName; name = "";
       } else {
         if (!num || !name || !pass) {
-          alert("出席番号・名前・合言葉をすべて入力してください。");
+          alert("出席番号・氏名・合言葉をすべて入力してください。");
           return;
         }
         name = num + "番 " + name;
@@ -312,7 +326,8 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       setStatus("");
       killRec(lastRec); lastRec = null;   // 前回の聞き取りが残っていたら完全に止める
       // 読み上げの直後・前回の終了直後は、音声の切り替えが終わるまで少し待ってから始める（iPad対策）
-      const wait = Math.max(wasSpeaking ? 500 : 150, lastEndAt + 600 - Date.now());
+      const wait = Math.max(wasSpeaking ? 500 : 150, lastEndAt + COOLDOWN_MS - Date.now());
+      dbg("🎤ボタン tts speaking=" + wasSpeaking + " 待ち=" + wait + "ms");
       const base = IS_IOS ? "" : $('textInput').value.trim();   // base：iPad以外は、入力欄の今の文（続きを足すため）
       starting = true;
       refreshButtons();
@@ -388,7 +403,10 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         finish();
       };
 
+      rec.onaudiostart = function () { dbg("audiostart"); };
+      rec.onspeechstart = function () { dbg("speechstart（声を検出）"); };
       rec.onstart = function () {
+        dbg("start");
         started = true;
         clearTimeout(watchdog);
         arm(FIRST_WAIT_MS);
@@ -396,12 +414,14 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       };
       rec.onresult = function (event) {
         latest = transcriptFrom(event.results);
+        dbg("result: " + latest);
         if (latest) {
           setStatus("👂 聞き取り中：" + latest, true);
           if (rec.continuous) arm(waitMs);   // 声が聞こえるたびに、待ち時間をやり直す
         }
       };
       rec.onerror = function (event) {
+        dbg("error: " + event.error);
         if (event.error === 'no-speech' || event.error === 'aborted') return;   // 終了時の処理（onend）に任せる
         if (finished) return;
         let hint = "";
@@ -416,6 +436,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         setStatus("音声認識エラー(" + event.error + ") " + hint + " 下の入力欄をタップして、キーボードの 🎤 も使えます。");
       };
       rec.onend = function () {
+        dbg("end");
         rec._ended = true;
         if (finished) return;
         // 何も聞き取れないまま終わった（考えている途中など）：待ち時間の範囲内なら、少し待ってから、自動でもう一度聞き始める
@@ -433,6 +454,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       // 始まらないとき（iPadで反応がないとき）：3秒たっても開始されなければ、完全に止めてから、最大2回まで自動でやり直す
       watchdog = setTimeout(function () {
         if (started || finished) return;
+        dbg("開始しないため、やり直し（" + (ctx.startRetries + 1) + "回目）");
         rec._ended = true;
         killRec(rec);
         clearTimers();
@@ -699,7 +721,8 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           u.lang = 'en-US';
           u.rate = speechRate();   // 速さは ⚙設定の「読み上げの速さ」（SPEED_SLOW / SPEED_NORMAL / SPEED_FAST）
           if (enVoice) u.voice = enVoice;
-          u.onerror = function (e) { setStatus("読み上げエラー(" + e.error + ")"); };
+          u.onend = function () { dbg("tts end"); };
+          u.onerror = function (e) { dbg("tts error: " + e.error); setStatus("読み上げエラー(" + e.error + ")"); };
           currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
           ss.speak(u);
         });
