@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk test5</h2>
+  <h2>AI English Talk test6</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -138,6 +138,15 @@
     const GAS_URL = "https://script.google.com/macros/s/AKfycbwXoUzVQqnD8seoe98NCrXiix-fTaLlrFaqz4HDS_XKqSuaijpyrGHbtF7tkDKj6xa61Q/exec";
 
     const MIC_LABEL = "🎤 押して英語で話す";
+    // ---- iPadの「🎤の2回目が反応しない」対策（先生が調整できる設定）----
+    // 実機のログでは、「AIの読み上げ」をはさんだ🎤は12回中12回成功し、読み上げをはさまずに続けて押した🎤は失敗しました。
+    // そこで、続けて押すときは、ごく小さな音の読み上げを1回はさんでから、聞き取りを始めます。
+    const PRIME_BEFORE_REDO = true;   // true：続けて🎤を押すとき、先に小さな読み上げを1回はさむ ／ false：はさまない（比べるとき用）
+    const PRIME_TEXT = "OK";          // はさむ読み上げの言葉
+    const PRIME_VOLUME = 0.05;        // その音量（0〜1。0だと、効果がないことがある。聞こえにくい値にしてある）
+    const PRIME_SETTLE_MS = 300;      // 読み上げが終わってから、聞き取りを始めるまでの待ち時間（ミリ秒）
+    const NO_VOICE_MS = 6000;         // iPadで、マイクが始まってから、この時間（ミリ秒）たっても声を検出できなければ「反応しない」と判断する
+    const NO_VOICE_RETRY = 1;         // 「反応しない」と判断したとき、自動でやり直す回数（やり直す前にも、小さな読み上げをはさむ）。0＝やり直さず、すぐ案内する
     const COOLDOWN_MS = 600;       // 直前の聞き取りが終わってから、次を始めるまでに最低限あける時間（ミリ秒）。iPadの失敗が多いときは増やして試す（例：1500）
 
     // ---- 先生用の確認機能：URLの最後に &debug=1 を付けると、音声認識の動きを画面の下に表示する ----
@@ -291,6 +300,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       return segs.join(" ");
     }
 
+    let recSinceTts = false;   // 最後の読み上げのあとに、聞き取りを始めたか（true＝続けて聞き取る状態）
     let lastEndAt = 0;       // 直前の聞き取りが終わった時刻（iPadは、終了直後に始めると失敗しやすい）
     let starting = false;    // 開始の準備中（二重に始まらないようにする）
     let lastRec = null;      // 直前の聞き取りオブジェクト（残っていたら強制終了する）
@@ -306,6 +316,32 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
     function stopRec(rec) {
       try { rec.stop(); } catch (e) {}
       setTimeout(function () { if (!rec._ended && rec._forceEnd) rec._forceEnd(); }, 1500);
+    }
+
+    // 小さな音の読み上げを1回はさんで、終わったら cb を呼ぶ（iPadの音声の状態を戻すための試行）
+    function primeAudio(cb) {
+      if (!('speechSynthesis' in window)) { cb(); return; }
+      const ss = window.speechSynthesis;
+      let done = false;
+      const fin = function () {
+        if (done) return;
+        done = true;
+        recSinceTts = false;
+        dbg("prime end");
+        setTimeout(cb, PRIME_SETTLE_MS);
+      };
+      try {
+        const u = new SpeechSynthesisUtterance(PRIME_TEXT);
+        u.lang = 'en-US';
+        u.volume = PRIME_VOLUME;
+        if (enVoice) u.voice = enVoice;
+        u.onend = fin;
+        u.onerror = fin;
+        currentUtterances = [u];
+        dbg("prime start");
+        ss.speak(u);
+        setTimeout(fin, 2500);   // 終了の知らせが来なくても、2.5秒で先へ進む
+      } catch (e) { fin(); }
     }
 
     function startListening() {
@@ -332,9 +368,13 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       starting = true;
       refreshButtons();
       setTimeout(function () {
-        starting = false;
-        if (busy || currentRec) { refreshButtons(); return; }
-        runSession({ t0: Date.now(), restarts: 0, startRetries: 0, base: base });
+        if (busy || currentRec) { starting = false; refreshButtons(); return; }
+        const go = function () {
+          starting = false;
+          if (busy || currentRec) { refreshButtons(); return; }
+          runSession({ t0: Date.now(), restarts: 0, startRetries: 0, base: base });
+        };
+        if (IS_IOS && PRIME_BEFORE_REDO && recSinceTts) primeAudio(go); else go();
       }, wait);
     }
 
@@ -348,9 +388,10 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       lastRec = rec;
 
       const waitMs = parseInt($('waitSelect').value, 10) || 3000;   // 話し終わりとみなす無音の長さ
-      let latest = "", timer = null, maxTimer = null, watchdog = null, started = false, finished = false;
+      let latest = "", timer = null, maxTimer = null, watchdog = null, voiceTimer = null, started = false, finished = false;
+      recSinceTts = true;
 
-      const clearTimers = function () { clearTimeout(timer); clearTimeout(maxTimer); clearTimeout(watchdog); };
+      const clearTimers = function () { clearTimeout(timer); clearTimeout(maxTimer); clearTimeout(watchdog); clearTimeout(voiceTimer); };
       const arm = function (ms) {
         clearTimeout(timer);
         timer = setTimeout(function () { stopRec(rec); }, ms);
@@ -403,8 +444,42 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         finish();
       };
 
-      rec.onaudiostart = function () { dbg("audiostart"); };
-      rec.onspeechstart = function () { dbg("speechstart（声を検出）"); };
+      // iPadで、マイクは始まったのに声を検出しない（反応しない状態）→ 早めに見切って、小さな読み上げをはさんでからやり直す
+      const giveUp = function () {
+        if (finished || ctx.voiceSeen) return;
+        dbg("声を検出できないため中止（NO_VOICE_MS=" + NO_VOICE_MS + "）");
+        rec._ended = true;
+        killRec(rec);
+        clearTimers();
+        lastEndAt = Date.now();
+        if ((ctx.noVoiceTries || 0) < NO_VOICE_RETRY) {
+          ctx.noVoiceTries = (ctx.noVoiceTries || 0) + 1;
+          ctx.audio0 = 0; ctx.voiceSeen = false; ctx.restarts = 0; ctx.startRetries = 0; ctx.t0 = Date.now();
+          dbg("自動でやり直し " + ctx.noVoiceTries + "/" + NO_VOICE_RETRY);
+          setStatus("🔄 もう一度聞き取ります。英語で話してください。", true);
+          if (currentRec === rec) currentRec = null;
+          starting = true;
+          refreshButtons();
+          primeAudio(function () {
+            starting = false;
+            if (busy || currentRec) { refreshButtons(); return; }
+            try { runSession(ctx); } catch (e) { refreshButtons(); }
+          });
+          return;
+        }
+        finished = true;
+        end();
+        setStatus("⚠️ マイクが反応しません。下の入力欄をタップして、キーボードの 🎤 で話してください。");
+        try { $('textInput').focus(); } catch (e) {}
+      };
+      rec.onaudiostart = function () {
+        dbg("audiostart");
+        if (!IS_IOS) return;
+        if (!ctx.audio0) ctx.audio0 = Date.now();
+        clearTimeout(voiceTimer);
+        if (!ctx.voiceSeen) voiceTimer = setTimeout(giveUp, Math.max(0, NO_VOICE_MS - (Date.now() - ctx.audio0)));
+      };
+      rec.onspeechstart = function () { dbg("speechstart（声を検出）"); ctx.voiceSeen = true; clearTimeout(voiceTimer); };
       rec.onstart = function () {
         dbg("start");
         started = true;
@@ -415,6 +490,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       rec.onresult = function (event) {
         latest = transcriptFrom(event.results);
         dbg("result: " + latest);
+        ctx.voiceSeen = true; clearTimeout(voiceTimer);
         if (latest) {
           setStatus("👂 聞き取り中：" + latest, true);
           if (rec.continuous) arm(waitMs);   // 声が聞こえるたびに、待ち時間をやり直す
@@ -721,7 +797,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           u.lang = 'en-US';
           u.rate = speechRate();   // 速さは ⚙設定の「読み上げの速さ」（SPEED_SLOW / SPEED_NORMAL / SPEED_FAST）
           if (enVoice) u.voice = enVoice;
-          u.onend = function () { dbg("tts end"); };
+          u.onend = function () { dbg("tts end"); recSinceTts = false; };
           u.onerror = function (e) { dbg("tts error: " + e.error); setStatus("読み上げエラー(" + e.error + ")"); };
           currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
           ss.speak(u);
