@@ -34,11 +34,12 @@
     .settings-body { margin-top: 10px; }
     #topbar { position: sticky; top: 0; z-index: 20; background: #f0f4f8; padding: 6px 0 2px; }
     details#settings[open] .settings-body { max-height: 55vh; overflow-y: auto; }
+    .attn { outline: 3px solid #fbbc04; }   /* 聞き取れなかったとき、入力欄（キーボードの🎤）に目が行くようにする */
     .hidden { display: none !important; }
   </style>
 </head>
 <body>
-  <h2>AI English Talk 開発版</h2>
+  <h2>AI English Talk test</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -161,9 +162,14 @@
     //   &cont=0   … iPadでも、「1回の発話ごとに終える」方式（Androidと同じ）で試す
     const DEBUG = /[?&]debug=1/.test(location.search);
     const IOS_CONTINUOUS = !/[?&]cont=0/.test(location.search);
+    //   &keepmic=1 … 授業の間ずっとマイクを開けたままにして、音声の切り替えを起こさない方式で試す（画面にマイク使用中の表示が出続ける）
+    //   &tts=wait … 🎤を押したとき、AIの読み上げを途中で止めず、終わるまで待ってからマイクを始める方式で試す（もう一度押すと、すぐ始める）
+    const KEEPMIC = /[?&]keepmic=1/.test(location.search);
+    const TTS_WAIT = /[?&]tts=wait/.test(location.search);
     const CONTINUOUS = IS_IOS && IOS_CONTINUOUS;   // iPad：間があいてもすぐ終わらせない方式
     const APPEND_MODE = !CONTINUOUS;               // 「続きを足す」方式（Android・PC、または cont=0 のiPad）
     const t00 = Date.now();
+    if (DEBUG) setTimeout(function () { dbg("端末: " + navigator.userAgent + " / keepmic=" + KEEPMIC + " tts=" + (TTS_WAIT ? "wait" : "cancel") + " cont=" + IOS_CONTINUOUS); }, 0);
     function dbg(msg) {
       if (!DEBUG) return;
       const el = $('dbg');
@@ -231,6 +237,7 @@
       $('setupScreen').classList.add('hidden');
       $('chatScreen').classList.remove('hidden');
       unlockSpeech();   // ボタンを押した操作の中で音声を有効化（iPad対策）
+      ensureKeepStream();   // keepmic=1 のときだけ、ここでマイクを開ける
       try { fetch(GAS_URL, { mode: 'no-cors' }); } catch (e) {}   // GASを先に起こして、最初の返事を速くする
     }
 
@@ -266,9 +273,10 @@
     function refreshButtons() {
       const mic = $('micBtn');
       mic.disabled = busy;
-      $('resetBtn').classList.toggle('hidden', failStreak < 2 || busy);   // 2回続けて聞き取れなかったときだけ、リセットのボタンを出す
+      $('resetBtn').classList.toggle('hidden', failStreak < 1 || busy);   // 聞き取れなかったときだけ、リセットのボタンを出す
+      $('textInput').classList.toggle('attn', failStreak >= 1 && !busy);
       const hasText = APPEND_MODE && $('textInput').value.trim().length > 0;   // iPad以外：入力欄に文があれば「続きを話す」
-      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
+      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (ttsWaiter ? "🔊 読み上げが終わるまで待っています…（押すと、すぐ始める）" : starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
     }
 
     // ---------- 🎤ボタン：ブラウザの音声認識 ----------
@@ -294,6 +302,8 @@
       return segs.join(" ");
     }
 
+    let keepStream = null;   // keepmic=1 のとき：開けたままのマイク
+    let ttsWaiter = null;    // tts=wait のとき：読み上げの終わりを待っている間の見張り
     let failStreak = 0;      // 続けて聞き取れなかった回数（2回以上で、リセットのボタンを出す。1回以上で、次は念入りに準備する）
     let lastTtsEndAt = 0;    // 直前の読み上げが終わった（止めた）時刻。iPadは、読み上げの直後だとマイクが働かないことがある
     let lastEndAt = 0;       // 直前の聞き取りが終わった時刻（iPadは、終了直後に始めると失敗しやすい）
@@ -319,14 +329,17 @@
       return new Promise(function (resolve) {
         const ss = ('speechSynthesis' in window) ? window.speechSynthesis : null;
         const t0 = Date.now();
-        const settle = strong ? 1200 : 700;
+        const settle = strong ? 1800 : 1000;   // 読み上げが終わってから、マイクを始めるまで最低限置く時間（ミリ秒）
         const go = function () {
           const wait = Math.max(150, settle - (Date.now() - lastTtsEndAt), 600 - (Date.now() - lastEndAt));
           dbg("準備 " + Math.round(wait) + "ms待つ" + (strong ? "（念入り）" : ""));
           setTimeout(function () {
-            if (!strong || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { resolve(); return; }
+            if (!strong || KEEPMIC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { resolve(); return; }
             navigator.mediaDevices.getUserMedia({ audio: true })
-              .then(function (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); setTimeout(resolve, 500); })
+              .then(function (stream) {
+                stream.getTracks().forEach(function (t) { dbg("マイクの確認 muted=" + t.muted + " state=" + t.readyState); t.stop(); });
+                setTimeout(resolve, 500);
+              })
               .catch(function () { resolve(); });
           }, wait);
         };
@@ -337,9 +350,25 @@
       });
     }
 
+    // keepmic=1：マイクを開けたままにする（授業の間ずっと）。音の状態の変化は、debugに出す
+    function ensureKeepStream() {
+      if (!KEEPMIC || keepStream || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve();
+      return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+        keepStream = stream;
+        stream.getTracks().forEach(function (t) {
+          dbg("マイクを開けたままにする muted=" + t.muted);
+          t.onmute = function () { dbg("⚠ マイクが mute になった"); };
+          t.onunmute = function () { dbg("マイクが unmute に戻った"); };
+          t.onended = function () { dbg("⚠ マイクが終了した"); keepStream = null; };
+        });
+      }).catch(function (e) { dbg("マイクを開けられない: " + (e && e.name)); });
+    }
+
     function startListening() {
       // 聞き取り中にもう一度タップ＝「話し終わった」
       if (currentRec) { currentRec._userStop = true; stopRec(currentRec); return; }
+      // 読み上げの終わりを待っている間にもう一度タップ＝待たずに、すぐ始める
+      if (ttsWaiter) { clearInterval(ttsWaiter); ttsWaiter = null; beginListening(); return; }
       if (busy || starting) return;
 
       if (!SR) {
@@ -347,6 +376,22 @@
         return;
       }
       unlockSpeech();   // この操作の中で、読み上げも使えるようにしておく（ページを読み込み直したあとも、読み上げが鳴るように）
+      const ss = ('speechSynthesis' in window) ? window.speechSynthesis : null;
+      dbg("🎤ボタン tts speaking=" + !!(ss && ss.speaking) + " pending=" + !!(ss && ss.pending) + " failStreak=" + failStreak);
+      if (TTS_WAIT && ss && (ss.speaking || ss.pending)) {
+        setStatus("🔊 読み上げが終わったら、マイクが始まります。すぐに話したいときは、もう一度ボタンを押してね。", true);
+        const w0 = Date.now();
+        ttsWaiter = setInterval(function () {
+          if (!(ss.speaking || ss.pending) || Date.now() - w0 > 20000) { clearInterval(ttsWaiter); ttsWaiter = null; beginListening(); }
+        }, 200);
+        refreshButtons();
+        return;
+      }
+      beginListening();
+    }
+
+    function beginListening() {
+      if (busy || starting || currentRec) { refreshButtons(); return; }
       // iPad対策：読み上げ中・キーボード表示中だと、マイクが働かないことがあるので、先に止める／閉じる
       stopSpeaking();
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -357,11 +402,10 @@
       const strong = failStreak >= 1;     // 直前に聞き取れなかったときは、念入りに準備する
       starting = true;
       refreshButtons();
-      dbg("🎤ボタン 開始準備（failStreak=" + failStreak + "）");
-      prepareAudio(strong).then(function () {
+      ensureKeepStream().then(function () { return prepareAudio(strong); }).then(function () {
         starting = false;
         if (busy || currentRec) { refreshButtons(); return; }
-        runSession({ t0: Date.now(), restarts: 0, startRetries: 0, base: base });
+        runSession({ t0: Date.now(), restarts: 0, startRetries: 0, deadRetries: 0, base: base });
       });
     }
 
@@ -375,9 +419,9 @@
       lastRec = rec;
 
       const waitMs = parseInt($('waitSelect').value, 10) || 3000;   // 話し終わりとみなす無音の長さ
-      let latest = "", timer = null, maxTimer = null, watchdog = null, started = false, finished = false;
+      let latest = "", timer = null, maxTimer = null, watchdog = null, deadTimer = null, started = false, finished = false, sawSpeech = false;
 
-      const clearTimers = function () { clearTimeout(timer); clearTimeout(maxTimer); clearTimeout(watchdog); };
+      const clearTimers = function () { clearTimeout(timer); clearTimeout(maxTimer); clearTimeout(watchdog); clearTimeout(deadTimer); };
       const arm = function (ms) {
         clearTimeout(timer);
         timer = setTimeout(function () { stopRec(rec); }, ms);
@@ -437,9 +481,30 @@
         finish();
       };
 
-      rec.onaudiostart = function () { dbg("audiostart（マイク開始）"); };
+      rec.onaudiostart = function () {
+        dbg("audiostart（マイク開始）");
+        // マイクは始まったのに、5秒たっても声が全く検出されない＝音が来ていない（iPadの不具合）。静かにやり直す
+        deadTimer = setTimeout(function () {
+          if (sawSpeech || finished || latest) return;
+          if (ctx.deadRetries >= 3) return;
+          ctx.deadRetries++;
+          dbg("⚠ 声が検出されない→やり直し " + ctx.deadRetries + "回目");
+          rec._ended = true;
+          killRec(rec);
+          clearTimers();
+          lastEndAt = Date.now();
+          if (currentRec === rec) currentRec = null;
+          starting = true;
+          refreshButtons();
+          prepareAudio(ctx.deadRetries >= 2).then(function () {
+            starting = false;
+            if (busy || currentRec) { refreshButtons(); return; }
+            try { runSession(ctx); } catch (e) { refreshButtons(); setStatus("音声認識を開始できません。もう一度🎤を押してください。"); }
+          });
+        }, 5000);
+      };
       rec.onsoundstart = function () { dbg("soundstart（音を検出）"); };
-      rec.onspeechstart = function () { dbg("speechstart（声を検出）"); };
+      rec.onspeechstart = function () { sawSpeech = true; dbg("speechstart（声を検出）"); };
       rec.onspeechend = function () { dbg("speechend"); };
       rec.onstart = function () {
         dbg("start（認識開始）");
@@ -450,6 +515,7 @@
       };
       rec.onresult = function (event) {
         latest = transcriptFrom(event.results);
+        if (latest) sawSpeech = true;
         dbg("result: " + latest);
         if (latest) {
           setStatus("👂 聞き取り中：" + latest, true);
