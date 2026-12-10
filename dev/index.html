@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk test6</h2>
+  <h2>AI English Talk test7</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -141,12 +141,16 @@
     // ---- iPadの「🎤の2回目が反応しない」対策（先生が調整できる設定）----
     // 実機のログでは、「AIの読み上げ」をはさんだ🎤は12回中12回成功し、読み上げをはさまずに続けて押した🎤は失敗しました。
     // そこで、続けて押すときは、ごく小さな音の読み上げを1回はさんでから、聞き取りを始めます。
-    const PRIME_BEFORE_REDO = true;   // true：続けて🎤を押すとき、先に小さな読み上げを1回はさむ ／ false：はさまない（比べるとき用）
+    const PRIME_BEFORE_REDO = false;  // true：続けて🎤を押すとき、先に小さな読み上げを1回はさむ ／ false：はさまない。実機では効果がなかったので false
     const PRIME_TEXT = "OK";          // はさむ読み上げの言葉
     const PRIME_VOLUME = 0.05;        // その音量（0〜1。0だと、効果がないことがある。聞こえにくい値にしてある）
     const PRIME_SETTLE_MS = 300;      // 読み上げが終わってから、聞き取りを始めるまでの待ち時間（ミリ秒）
     const NO_VOICE_MS = 6000;         // iPadで、マイクが始まってから、この時間（ミリ秒）たっても声を検出できなければ「反応しない」と判断する
-    const NO_VOICE_RETRY = 1;         // 「反応しない」と判断したとき、自動でやり直す回数（やり直す前にも、小さな読み上げをはさむ）。0＝やり直さず、すぐ案内する
+    const NO_VOICE_RETRY = 0;         // 「反応しない」と判断したとき、自動でやり直す回数。実機では、やり直しても反応しなかったので 0（待ち時間が増えるだけ）
+    // 反応しなくなったら、次の送信までは、🎤ボタンがキーボードのマイクを開く（実機では、一度失敗すると、何度押しても反応しなかった）。
+    // 送信したあとは、また標準の音声認識を試す。
+    const DEAD_MODE_KEYBOARD = true;
+    let deadMode = false;
     const COOLDOWN_MS = 600;       // 直前の聞き取りが終わってから、次を始めるまでに最低限あける時間（ミリ秒）。iPadの失敗が多いときは増やして試す（例：1500）
 
     // ---- 先生用の確認機能：URLの最後に &debug=1 を付けると、音声認識の動きを画面の下に表示する ----
@@ -274,7 +278,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       const mic = $('micBtn');
       mic.disabled = busy;
       const hasText = !IS_IOS && $('textInput').value.trim().length > 0;   // iPad以外：入力欄に文があれば「続きを話す」
-      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
+      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (starting ? "🎤 準備中…" : (deadMode && DEAD_MODE_KEYBOARD && IS_IOS) ? "⌨️ キーボードの🎤で話す（ここをタップ）" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
     }
 
     // ---------- 🎤ボタン：ブラウザの音声認識 ----------
@@ -348,6 +352,13 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       // 聞き取り中にもう一度タップ＝「話し終わった」
       if (currentRec) { currentRec._userStop = true; stopRec(currentRec); return; }
       if (busy || starting) return;
+      if (IS_IOS && DEAD_MODE_KEYBOARD && deadMode) {      // 反応しない状態：キーボードのマイクを開く
+        stopSpeaking();
+        cancelAutoSend();
+        try { $('textInput').focus(); } catch (e) {}
+        setStatus("⌨️ 今は、キーボードの 🎤 で話してください（話し終わると自動で送信されます）。送信したあとは、🎤ボタンがまた使えます。", true);
+        return;
+      }
 
       if (!SR) {
         setStatus("このブラウザは音声認識に対応していません。下の入力欄をタップして、キーボードの 🎤 を使ってください。");
@@ -469,7 +480,9 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         }
         finished = true;
         end();
-        setStatus("⚠️ マイクが反応しません。下の入力欄をタップして、キーボードの 🎤 で話してください。");
+        if (DEAD_MODE_KEYBOARD) deadMode = true;
+        refreshButtons();
+        setStatus("⚠️ マイクが反応しません。下の入力欄をタップして、キーボードの 🎤 で話してください。送信したあとは、🎤ボタンがまた使えます。");
         try { $('textInput').focus(); } catch (e) {}
       };
       rec.onaudiostart = function () {
@@ -498,6 +511,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       };
       rec.onerror = function (event) {
         dbg("error: " + event.error);
+        if (event.error === 'aborted' && IS_IOS && !latest && !ctx.voiceSeen && !rec._userStop && !finished) { giveUp(); return; }   // 声を検出しないまま中断された＝反応しない状態
         if (event.error === 'no-speech' || event.error === 'aborted') return;   // 終了時の処理（onend）に任せる
         if (finished) return;
         let hint = "";
@@ -630,6 +644,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     // ---------- GASへ送信 ----------
     function processUserMessage(text) {
+      deadMode = false;   // 送信したら、標準の音声認識をまた試す
       addMessage(text, 'user');
       busy = true;
       refreshButtons();
