@@ -162,6 +162,8 @@
     const PRIME_TEXT = "OK";          // はさむ読み上げの言葉
     const PRIME_VOLUME = 0.05;        // その音量（0〜1。0だと、効果がないことがある。聞こえにくい値にしてある）
     const PRIME_SETTLE_MS = 300;      // 読み上げが終わってから、聞き取りを始めるまでの待ち時間（ミリ秒）
+    // ---- キーボードのマイクのあと、AIの声が小さくなる件の対策（iPadの音声の設定を「再生」に切り替えてから読み上げる）----
+    const FIX_KB_VOLUME = true;       // true：試す ／ false：何もしない。効果がなければ false に戻してください
     const NO_VOICE_MS = 6000;         // iPadで、マイクが始まってから、この時間（ミリ秒）たっても声を検出できなければ「反応しない」と判断する
     const NO_VOICE_RETRY = 0;         // 「反応しない」と判断したとき、自動でやり直す回数。実機では、やり直しても反応しなかったので 0（待ち時間が増えるだけ）
     // 実機のログでは、「AIの返答のあとの最初の🎤」は21回中21回成功し、「送信しないまま続けて押した🎤（押し直し）」は8回中8回失敗しました。
@@ -182,7 +184,7 @@
       el.textContent += ((Date.now() - t00) / 1000).toFixed(1) + "s " + msg + "\n";
       el.scrollTop = el.scrollHeight;
     }
-    if (DEBUG) setTimeout(function () { dbg("端末: " + navigator.userAgent); }, 0);
+    if (DEBUG) setTimeout(function () { dbg("端末: " + navigator.userAgent); dbg("audioSession対応=" + !!navigator.audioSession); }, 0);
     const FIRST_WAIT_MS = 15000;   // 話し始めるまでに待つ時間（考える時間）
     const MAX_MS = 60000;          // 1回の聞き取りの上限
 
@@ -207,6 +209,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
     let passCode = "";
     let currentUtterances = [];
     let busy = false;            // AIの返事を待っている間 true
+    let inputSrc = 'sr';         // 直前の入力のしかた：'sr'＝標準の音声認識 ／ 'kb'＝キーボード（マイクを含む）
 
     const $ = function (id) { return document.getElementById(id); };
 
@@ -261,6 +264,8 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       $('setupScreen').classList.add('hidden');
       $('chatScreen').classList.remove('hidden');
       unlockSpeech();   // ボタンを押した操作の中で音声を有効化（iPad対策）
+      refreshButtons();
+      if (kbOnlyOn()) focusInput();   // キーボード固定のときは、入力欄にフォーカスを入れる
       try { fetch(GAS_URL, { mode: 'no-cors' }); } catch (e) {}   // GASを先に起こして、最初の返事を速くする
     }
 
@@ -297,9 +302,10 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     function refreshButtons() {
       const mic = $('micBtn');
-      mic.disabled = busy;
+      $('textInput').placeholder = kbOnlyOn() ? "キーボードの🎤で話す／英語を入力" : "ここをタップ → キーボードの🎤で話す／英語を入力";
+      mic.disabled = busy || kbOnlyOn();   // キーボード固定のときは、押せない（グレーアウト）
       const hasText = !IS_IOS && $('textInput').value.trim().length > 0;   // iPad以外：入力欄に文があれば「続きを話す」
-      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : (kbOnlyOn() ? "⌨ 入力欄を開いて話す（キーボードの🎤）" : MIC_LABEL)));
+      mic.innerText = busy ? "🤖 AIが返事を考えています..." : kbOnlyOn() ? "🎤 いまは、下の入力欄のキーボード🎤で話します" : (starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
     }
 
     // ---------- 🎤ボタン：ブラウザの音声認識 ----------
@@ -369,6 +375,25 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       } catch (e) { fin(); }
     }
 
+    // キーボードのマイクを促すとき：入力欄にフォーカスを入れて（キーボードが開く）、枠を目立たせる
+    function focusInput() {
+      const ti = $('textInput');
+      ti.classList.add('attn');
+      setTimeout(function () { ti.classList.remove('attn'); }, 6000);
+      try { ti.focus(); } catch (e) {}
+    }
+    // 音声の設定（iPad）：キーボードのマイクのあとは「再生」にして音量を戻す。聞き取りを始めるときは元（auto）に戻す
+    let audioSessionForced = false;
+    function setAudioSession(t) {
+      try {
+        if (!navigator.audioSession) return;
+        if (t === 'auto' && !audioSessionForced) return;
+        navigator.audioSession.type = t;
+        audioSessionForced = (t !== 'auto');
+        dbg("audioSession=" + t);
+      } catch (e) { dbg("audioSession error " + e.message); }
+    }
+
     function contOn() { const s = $('contSelect'); return !!(s && s.value === 'long'); }
     function kbOnlyOn() { const t = $('kbOnlyToggle'); return !!(t && t.checked); }
 
@@ -376,19 +401,18 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       // 聞き取り中にもう一度タップ＝「話し終わった」
       if (currentRec) { currentRec._userStop = true; stopRec(currentRec); return; }
       if (busy || starting) return;
+      setAudioSession('auto');
       if (kbOnlyOn() || (IS_IOS && REDO_USES_KEYBOARD && usedSinceSend)) {      // キーボードのマイクへ（ボタンを押した操作の中で入力欄を開く）
         stopSpeaking();
         cancelAutoSend();
-        const ti = $('textInput');
-        ti.classList.add('attn');
-        setTimeout(function () { ti.classList.remove('attn'); }, 6000);
-        try { ti.focus(); } catch (e) {}
+        focusInput();
         setStatus(kbOnlyOn() ? "⌨️ キーボードの 🎤 を押して、英語で話してね（話し終わると自動で送信されます）。" : "⌨️ 続けて話すときは、キーボードの 🎤 を使ってね（話し終わると自動で送信されます）。", true);
         return;
       }
 
       if (!SR) {
-        setStatus("このブラウザは音声認識に対応していません。下の入力欄をタップして、キーボードの 🎤 を使ってください。");
+        setStatus("このブラウザは音声認識に対応していません。下の入力欄で、キーボードの 🎤 を使ってください。");
+        focusInput();
         return;
       }
       // iPad対策：読み上げ中・キーボード表示中だと、マイクが働かないことがあるので、先に止める／閉じる
@@ -450,7 +474,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         setTimeout(function () {
           starting = false;
           if (busy || currentRec) { refreshButtons(); return; }
-          try { runSession(ctx); } catch (e) { refreshButtons(); setStatus("音声認識を開始できません。もう一度🎤を押してください。"); }
+          try { runSession(ctx); } catch (e) { refreshButtons(); setStatus("音声認識を開始できません。下の入力欄で、キーボードの 🎤 を使ってください。"); focusInput(); }
         }, ms);
       };
 
@@ -458,9 +482,11 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         end();
         let heard = latest.replace(/\s+/g, " ").trim();
         if (!heard) {
-          setStatus("声が聞こえませんでした。もう一度ボタンを押して話してください。");
+          if (IS_IOS || kbOnlyOn()) { setStatus("声が聞こえませんでした。下の入力欄で、キーボードの 🎤 を使ってください。"); focusInput(); }
+          else setStatus("声が聞こえませんでした。もう一度ボタンを押して話してください。");
           return;
         }
+        inputSrc = 'sr';
         if (!IS_IOS && ctx.base) heard = (ctx.base + " " + heard).replace(/\s+/g, " ").trim();   // iPad以外：前の文に続きを足す
         if ($('confirmToggle').checked || !IS_IOS) {
           // 入力欄に入れて、直してから送信できるようにする（次に話し直すと、この文字は置き換わる）
@@ -509,11 +535,8 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         finished = true;
         end();
         refreshButtons();
-        setStatus("声が聞こえませんでした。下の入力欄をタップして、キーボードの 🎤 で話してください。");
-        const ti = $('textInput');
-        ti.classList.add('attn');
-        setTimeout(function () { ti.classList.remove('attn'); }, 6000);
-        try { ti.focus(); } catch (e) {}
+        setStatus("声が聞こえませんでした。下の入力欄で、キーボードの 🎤 を使ってください。");
+        focusInput();
       };
       rec.onaudiostart = function () {
         dbg("audiostart");
@@ -553,7 +576,8 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         rec._ended = true;
         killRec(rec);
         end();
-        setStatus("音声認識エラー(" + event.error + ") " + hint + " 下の入力欄をタップして、キーボードの 🎤 も使えます。");
+        setStatus("音声認識エラー(" + event.error + ") " + hint + " 下の入力欄で、キーボードの 🎤 を使ってください。");
+        focusInput();
       };
       rec.onend = function () {
         dbg("end");
@@ -585,7 +609,8 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           return;
         }
         end();
-        setStatus("音声認識が始まりませんでした。もう一度🎤を押すか、下の入力欄をタップして、キーボードの 🎤 を使ってください。");
+        setStatus("音声認識が始まりませんでした。下の入力欄で、キーボードの 🎤 を使ってください。");
+        focusInput();
       }, 3000);
 
       refreshButtons();
@@ -595,7 +620,8 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         rec._ended = true;
         killRec(rec);
         end();
-        setStatus("音声認識を開始できません: " + e.message + " 下の入力欄をタップして、キーボードの 🎤 を使ってください。");
+        setStatus("音声認識を開始できません: " + e.message + " 下の入力欄で、キーボードの 🎤 を使ってください。");
+        focusInput();
       }
     }
 
@@ -612,9 +638,18 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
     function redoInput() {
       cancelAutoSend();
       editedByKey = false;
-      $('textInput').value = "";
+      const wasKb = (inputSrc === 'kb') || kbOnlyOn();
+      inputSrc = 'sr';
+      const ti = $('textInput');
+      ti.value = "";
+      try { ti.blur(); } catch (e) {}   // キーボードの音声入力を一度終わらせる（消した文字が、音声入力の続きとして戻ってくるのを防ぐ）
       refreshButtons();
-      setStatus("もう一度、🎤ボタンを押すか、入力欄をタップして話してね。", true);
+      setStatus(wasKb ? "もう一度、キーボードの 🎤 で話してね。" : "もう一度、🎤ボタンを押して話してね。", true);
+      setTimeout(function () {
+        ti.value = "";                 // 念のため、もう一度消す
+        refreshButtons();
+        if (wasKb) focusInput();       // キーボードで話していたときは、入力欄にもう一度フォーカスを入れる
+      }, 300);
     }
 
     function startCountdown() {
@@ -636,6 +671,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     (function setupInput() {
       const t = $('textInput');
+      t.addEventListener('input', function () { inputSrc = 'kb'; });   // 指・キーボードのマイクで入った文字（標準の認識は、値を直接入れるのでここは通らない）
       t.addEventListener('input', refreshButtons);   // iPad以外：入力欄に文があるときは、ボタンを「続きを話す」にする
       t.addEventListener('input', function () {
         if (!t.value.trim()) { cancelAutoSend(); editedByKey = false; return; }
@@ -704,6 +740,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           history += "Student: " + text + "\nAI: " + reply + "\n";
           done();
           setStatus("");
+          if (kbOnlyOn()) focusInput();   // キーボード固定のときは、返答のあと、入力欄にフォーカスを入れる
         })
         .catch(function (err) {
           removeThinking();
@@ -820,6 +857,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
     }
 
     function speakText(text) {
+      if (FIX_KB_VOLUME && inputSrc === 'kb') setAudioSession('playback');   // キーボードのマイクのあと：音量が小さくなるのを防ぐ
       if (!('speechSynthesis' in window) || !text) {
         setStatus("このブラウザは読み上げに対応していません。");
         return;
@@ -842,16 +880,23 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           if (!clean) return;
           const u = new SpeechSynthesisUtterance(clean);
           u.lang = 'en-US';
+          u.volume = 1;
           u.rate = speechRate();   // 速さは ⚙設定の「読み上げの速さ」（SPEED_SLOW / SPEED_NORMAL / SPEED_FAST）
           if (enVoice) u.voice = enVoice;
-          u.onend = function () { dbg("tts end"); recSinceTts = false; };
+          u.onend = function () { dbg("tts end"); recSinceTts = false; if (!ss.speaking && !ss.pending) setAudioSession('auto'); };
           u.onerror = function (e) { dbg("tts error: " + e.error); if (e.error === "interrupted" || e.error === "canceled") return; setStatus("読み上げエラー(" + e.error + ")"); };   // 🎤を押して読み上げを止めたときの中断は、エラーにしない
           currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
           ss.speak(u);
         });
       }, wasBusy ? 150 : 0);
     }
-    $('kbOnlyToggle').addEventListener('change', refreshButtons);
+    $('kbOnlyToggle').addEventListener('change', function () {
+      refreshButtons();
+      if (kbOnlyOn()) {
+        if (currentRec) { currentRec._userStop = true; stopRec(currentRec); }   // 標準で聞き取り中なら止める
+        if (!$('chatScreen').classList.contains('hidden')) focusInput();
+      }
+    });
     refreshButtons();
   </script>
 </body>
