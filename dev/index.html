@@ -19,6 +19,7 @@
     .play { display: inline-block; margin-top: 6px; padding: 4px 12px; font-size: 14px; border: 1px solid #dadce0; border-radius: 14px; background: #fff; cursor: pointer; }
     button.primary { width: 100%; padding: 14px; font-size: 18px; font-weight: bold; background: #1a73e8; color: white; border: none; border-radius: 8px; cursor: pointer; }
     button.primary:disabled { background: #9aa0a6; }
+    button.primary.greyed { background: #9aa0a6; }   /* キーボード固定のとき：グレーに見えるが、押すと入力欄にフォーカスが入る */
     .text-box { display: flex; gap: 6px; margin-top: 8px; }
     .text-box input { flex: 1; min-width: 0; }
     button.send { padding: 10px 18px; font-size: 16px; background: #34a853; color: white; border: none; border-radius: 6px; cursor: pointer; }
@@ -42,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk 14</h2>
+  <h2>AI English Talk 15</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -303,9 +304,10 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
     function refreshButtons() {
       const mic = $('micBtn');
       $('textInput').placeholder = kbOnlyOn() ? "キーボードの🎤で話す／英語を入力" : "ここをタップ → キーボードの🎤で話す／英語を入力";
-      mic.disabled = busy || kbOnlyOn();   // キーボード固定のときは、押せない（グレーアウト）
+      mic.disabled = busy;
+      mic.classList.toggle('greyed', kbOnlyOn() && !busy);   // キーボード固定のときは、グレー表示（押すと入力欄にフォーカスが入る）
       const hasText = !IS_IOS && $('textInput').value.trim().length > 0;   // iPad以外：入力欄に文があれば「続きを話す」
-      mic.innerText = busy ? "🤖 AIが返事を考えています..." : kbOnlyOn() ? "🎤 いまは、下の入力欄のキーボード🎤で話します" : (starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
+      mic.innerText = busy ? "🤖 AIが返事を考えています..." : kbOnlyOn() ? "🎤 いまは、下の入力欄のキーボード🎤で話します（タップで入力欄へ）" : (starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
     }
 
     // ---------- 🎤ボタン：ブラウザの音声認識 ----------
@@ -638,17 +640,16 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
     function redoInput() {
       cancelAutoSend();
       editedByKey = false;
-      const wasKb = (inputSrc === 'kb') || kbOnlyOn();
       inputSrc = 'sr';
       const ti = $('textInput');
       ti.value = "";
       try { ti.blur(); } catch (e) {}   // キーボードの音声入力を一度終わらせる（消した文字が、音声入力の続きとして戻ってくるのを防ぐ）
       refreshButtons();
-      setStatus(wasKb ? "もう一度、キーボードの 🎤 で話してね。" : "もう一度、🎤ボタンを押して話してね。", true);
+      setStatus("もう一度、キーボードの 🎤 で話してね。", true);
       setTimeout(function () {
         ti.value = "";                 // 念のため、もう一度消す
         refreshButtons();
-        if (wasKb) focusInput();       // キーボードで話していたときは、入力欄にもう一度フォーカスを入れる
+        focusInput();                  // 入力欄にフォーカスを入れる（キーボードが開く）
       }, 300);
     }
 
