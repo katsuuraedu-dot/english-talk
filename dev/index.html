@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk copilot5</h2>
+  <h2>AI English Talk copilot6</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -151,7 +151,7 @@
       el.scrollTop = el.scrollHeight;
     }
     if (DEBUG) setTimeout(function () { dbg("端末: " + navigator.userAgent); }, 0);
-    const FIRST_WAIT_MS = 15000;   // 話し始めるまでに待つ時間（考える時間）
+    const FIRST_WAIT_MS = 9999999; // disabled for iPad   // 話し始めるまでに待つ時間（考える時間）
     const MAX_MS = 60000;          // 1回の聞き取りの上限
 
     // ===================== 読み上げの速さ（先生が調整できます）=====================
@@ -304,7 +304,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     // stop()しても onend が来ないまま固まることがある（iPadの不具合）。1.5秒待って終わらなければ強制終了する
     function stopRec(rec) {
-      try { rec.abort(); } catch (e) {}
+      try { rec.stop(); } catch (e) {}
       setTimeout(function () { if (!rec._ended && rec._forceEnd) rec._forceEnd(); }, 1500);
     }
 
@@ -317,7 +317,6 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         setStatus("このブラウザは音声認識に対応していません。下の入力欄をタップして、キーボードの 🎤 を使ってください。");
         return;
       }
-      try { const s = await navigator.mediaDevices.getUserMedia({audio:true}); s.getTracks().forEach(tr=>tr.stop()); } catch(e) {}
       // iPad対策：読み上げ中・キーボード表示中だと、マイクが働かないことがあるので、先に止める／閉じる
       const ss = ('speechSynthesis' in window) ? window.speechSynthesis : null;
       const wasSpeaking = !!(ss && (ss.speaking || ss.pending));
@@ -405,7 +404,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       };
 
       rec.onaudiostart = function () { dbg("audiostart"); };
-      rec.onspeechstart = function () { heardSpeech=true; arm(waitMs); dbg("speechstart（声を検出）"); };
+      rec.onspeechstart = function () { arm(waitMs);  heardSpeech=true; dbg("speechstart（声を検出）"); };
       rec.onstart = function () {
         dbg("start");
         started = true;
