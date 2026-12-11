@@ -42,7 +42,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk 13</h2>
+  <h2>AI English Talk 14</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -103,6 +103,18 @@
             </select>
           </label>
         </div>
+        <div class="speech-bar">
+          <label>🎤の聞き取り方式：
+            <select id="contSelect" style="width:auto; padding:6px; font-size:14px;">
+              <option value="std" selected>標準（約2秒の間で終わる）</option>
+              <option value="long">長め（間があいても待つ・実験）</option>
+            </select>
+          </label>
+        </div>
+        <div class="speech-bar">
+          <label><input id="kbOnlyToggle" type="checkbox"> いつもキーボードの🎤で話す（標準の聞き取りは使わない）</label>
+        </div>
+        <div style="font-size:12px; color:#555; padding:0 2px 8px;">※ 標準の聞き取りは、話が約2秒とぎれると自動で終わります（iPadの仕様）。上の「待ち時間」は、「長め」とキーボードの🎤のときに使われます。</div>
         <div class="speech-bar">
           <label>読み上げの速さ：
             <select id="speedSelect" style="width:auto; padding:6px; font-size:14px;">
@@ -254,7 +266,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     // ⚙設定の内容（読み上げ・確認・自動送信・待ち時間）をこの端末に覚えておく
     (function () {
-      const ids = ['autoSpeakToggle', 'confirmToggle', 'autoSendToggle', 'waitSelect', 'speedSelect'];
+      const ids = ['autoSpeakToggle', 'confirmToggle', 'autoSendToggle', 'waitSelect', 'speedSelect', 'contSelect', 'kbOnlyToggle'];
       ids.forEach(function (id) {
         const el = $(id); if (!el) return;
         const key = 'opt_' + id;
@@ -287,7 +299,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       const mic = $('micBtn');
       mic.disabled = busy;
       const hasText = !IS_IOS && $('textInput').value.trim().length > 0;   // iPad以外：入力欄に文があれば「続きを話す」
-      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : MIC_LABEL));
+      mic.innerText = busy ? "🤖 AIが返事を考えています..." : (starting ? "🎤 準備中…" : currentRec ? "⏹ 話し終わったら、ここをタップ" : (hasText ? "🎤 続きを話す（文が足されます）" : (kbOnlyOn() ? "⌨ 入力欄を開いて話す（キーボードの🎤）" : MIC_LABEL)));
     }
 
     // ---------- 🎤ボタン：ブラウザの音声認識 ----------
@@ -357,18 +369,21 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       } catch (e) { fin(); }
     }
 
+    function contOn() { const s = $('contSelect'); return !!(s && s.value === 'long'); }
+    function kbOnlyOn() { const t = $('kbOnlyToggle'); return !!(t && t.checked); }
+
     function startListening() {
       // 聞き取り中にもう一度タップ＝「話し終わった」
       if (currentRec) { currentRec._userStop = true; stopRec(currentRec); return; }
       if (busy || starting) return;
-      if (IS_IOS && REDO_USES_KEYBOARD && usedSinceSend) {      // 押し直し：キーボードのマイクへ（ボタンを押した操作の中で入力欄を開く）
+      if (kbOnlyOn() || (IS_IOS && REDO_USES_KEYBOARD && usedSinceSend)) {      // キーボードのマイクへ（ボタンを押した操作の中で入力欄を開く）
         stopSpeaking();
         cancelAutoSend();
         const ti = $('textInput');
         ti.classList.add('attn');
         setTimeout(function () { ti.classList.remove('attn'); }, 6000);
         try { ti.focus(); } catch (e) {}
-        setStatus("⌨️ 続けて話すときは、キーボードの 🎤 を使ってね（話し終わると自動で送信されます）。", true);
+        setStatus(kbOnlyOn() ? "⌨️ キーボードの 🎤 を押して、英語で話してね（話し終わると自動で送信されます）。" : "⌨️ 続けて話すときは、キーボードの 🎤 を使ってね（話し終わると自動で送信されます）。", true);
         return;
       }
 
@@ -406,7 +421,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       const rec = new SR();   // iPad対策：押すたびに新しいオブジェクトを作る
       rec.lang = 'en-US';
       rec.interimResults = true;     // 話している途中の文字も受け取る
-      rec.continuous = false;       // iPad: 間があいてもすぐ終わらせない ／ Android・PC: 1回の発話で終える（文が重複する不具合を避ける）
+      rec.continuous = contOn();    // 標準＝false（約2秒の間で終わる）／ 長め＝true（話し終わるまでの待ち時間まで待つ）
       currentRec = rec;
       lastRec = rec;
 
@@ -494,7 +509,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         finished = true;
         end();
         refreshButtons();
-        setStatus("⚠️ マイクが反応しません。下の入力欄をタップして、キーボードの 🎤 で話してください。");
+        setStatus("声が聞こえませんでした。下の入力欄をタップして、キーボードの 🎤 で話してください。");
         const ti = $('textInput');
         ti.classList.add('attn');
         setTimeout(function () { ti.classList.remove('attn'); }, 6000);
@@ -682,6 +697,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         .then(function (r) { return r.json(); })
         .then(function (data) {
           const reply = data.reply;
+          dbg("reply " + String(reply).length + "字 末尾:「" + String(reply).slice(-30).replace(/\n/g, " / ") + "」");   // 画面の文が切れているか、読み上げだけ切れているかの見分け用
           removeThinking();
           addMessage(reply, 'ai');
           if ($('autoSpeakToggle').checked) speakText(reply);
@@ -819,6 +835,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       setTimeout(function () {
         if (ss.paused) ss.resume();
         const sentences = englishPart.match(/[^.!?]+[.!?]?/g) || [englishPart];
+        dbg("tts 開始 " + sentences.length + "文");   // あとの「tts end」の数と同じなら、最後まで読めている
         currentUtterances = [];
         sentences.forEach(function (part) {
           const clean = part.trim();
@@ -828,12 +845,14 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           u.rate = speechRate();   // 速さは ⚙設定の「読み上げの速さ」（SPEED_SLOW / SPEED_NORMAL / SPEED_FAST）
           if (enVoice) u.voice = enVoice;
           u.onend = function () { dbg("tts end"); recSinceTts = false; };
-          u.onerror = function (e) { dbg("tts error: " + e.error); setStatus("読み上げエラー(" + e.error + ")"); };
+          u.onerror = function (e) { dbg("tts error: " + e.error); if (e.error === "interrupted" || e.error === "canceled") return; setStatus("読み上げエラー(" + e.error + ")"); };   // 🎤を押して読み上げを止めたときの中断は、エラーにしない
           currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
           ss.speak(u);
         });
       }, wasBusy ? 150 : 0);
     }
+    $('kbOnlyToggle').addEventListener('change', refreshButtons);
+    refreshButtons();
   </script>
 </body>
 </html>
