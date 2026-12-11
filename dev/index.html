@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk copilot4</h2>
+  <h2>AI English Talk copilot5</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -151,7 +151,7 @@
       el.scrollTop = el.scrollHeight;
     }
     if (DEBUG) setTimeout(function () { dbg("端末: " + navigator.userAgent); }, 0);
-    const FIRST_WAIT_MS = 25000;   // 話し始めるまでに待つ時間（考える時間）
+    const FIRST_WAIT_MS = 15000;   // 話し始めるまでに待つ時間（考える時間）
     const MAX_MS = 60000;          // 1回の聞き取りの上限
 
     // ===================== 読み上げの速さ（先生が調整できます）=====================
@@ -304,7 +304,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     // stop()しても onend が来ないまま固まることがある（iPadの不具合）。1.5秒待って終わらなければ強制終了する
     function stopRec(rec) {
-      try { rec.stop(); } catch (e) {}
+      try { rec.abort(); } catch (e) {}
       setTimeout(function () { if (!rec._ended && rec._forceEnd) rec._forceEnd(); }, 1500);
     }
 
@@ -317,6 +317,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         setStatus("このブラウザは音声認識に対応していません。下の入力欄をタップして、キーボードの 🎤 を使ってください。");
         return;
       }
+      try { const s = await navigator.mediaDevices.getUserMedia({audio:true}); s.getTracks().forEach(tr=>tr.stop()); } catch(e) {}
       // iPad対策：読み上げ中・キーボード表示中だと、マイクが働かないことがあるので、先に止める／閉じる
       const ss = ('speechSynthesis' in window) ? window.speechSynthesis : null;
       const wasSpeaking = !!(ss && (ss.speaking || ss.pending));
@@ -409,7 +410,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         dbg("start");
         started = true;
         clearTimeout(watchdog);
-        arm(FIRST_WAIT_MS);
+        
         setStatus("👂 聞いています。英語で話してください。", true);
       };
       rec.onresult = function (event) {
@@ -417,12 +418,12 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         dbg("result: " + latest);
         if (latest) {
           setStatus("👂 聞き取り中：" + latest, true);
-          if (rec.continuous) arm(waitMs);   // 声が聞こえるたびに、待ち時間をやり直す
+          arm(waitMs);   // 声が聞こえるたびに、待ち時間をやり直す
         }
       };
       rec.onerror = function (event) {
         dbg("error: " + event.error);
-        if (event.error === 'aborted') { return; }
+        if (event.error === 'aborted') { if (!heardSpeech && !rec._userStop && ctx.restarts < 8){ ctx.restarts++; lastEndAt=Date.now(); restartLater(2000);} return; }
           if (event.error === 'no-speech') return;   // 終了時の処理（onend）に任せる
         if (finished) return;
         let hint = "";
@@ -441,7 +442,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         rec._ended = true;
         if (finished) return;
         // 何も聞き取れないまま終わった（考えている途中など）：待ち時間の範囲内なら、少し待ってから、自動でもう一度聞き始める
-        if (!heardSpeech && !rec._userStop && (Date.now() - ctx.t0) < FIRST_WAIT_MS && ctx.restarts < 3) {
+        if (!latest && !heardSpeech && !rec._userStop && (Date.now() - ctx.t0) < FIRST_WAIT_MS && ctx.restarts < 8) {
           clearTimers();
           ctx.restarts++;
           lastEndAt = Date.now();
