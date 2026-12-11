@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk test11</h2>
+  <h2>AI English Talk copilot</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -138,7 +138,7 @@
     const GAS_URL = "https://script.google.com/macros/s/AKfycbwXoUzVQqnD8seoe98NCrXiix-fTaLlrFaqz4HDS_XKqSuaijpyrGHbtF7tkDKj6xa61Q/exec";
 
     const MIC_LABEL = "🎤 押して英語で話す";
-    const COOLDOWN_MS = 600;       // 直前の聞き取りが終わってから、次を始めるまでに最低限あける時間（ミリ秒）。iPadの失敗が多いときは増やして試す（例：1500）
+    const COOLDOWN_MS = 1500;       // 直前の聞き取りが終わってから、次を始めるまでに最低限あける時間（ミリ秒）。iPadの失敗が多いときは増やして試す（例：1500）
 
     // ---- 先生用の確認機能：URLの最後に &debug=1 を付けると、音声認識の動きを画面の下に表示する ----
     const DEBUG = /[?&]debug=1/.test(location.search);
@@ -308,7 +308,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       setTimeout(function () { if (!rec._ended && rec._forceEnd) rec._forceEnd(); }, 1500);
     }
 
-    function startListening() {
+    async function startListening() {
       // 聞き取り中にもう一度タップ＝「話し終わった」
       if (currentRec) { currentRec._userStop = true; stopRec(currentRec); return; }
       if (busy || starting) return;
@@ -326,7 +326,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       setStatus("");
       killRec(lastRec); lastRec = null;   // 前回の聞き取りが残っていたら完全に止める
       // 読み上げの直後・前回の終了直後は、音声の切り替えが終わるまで少し待ってから始める（iPad対策）
-      const wait = Math.max(wasSpeaking ? 500 : 150, lastEndAt + COOLDOWN_MS - Date.now());
+      const wait = Math.max(wasSpeaking ? 1500 : 500, lastEndAt + COOLDOWN_MS - Date.now());
       dbg("🎤ボタン tts speaking=" + wasSpeaking + " 待ち=" + wait + "ms");
       const base = IS_IOS ? "" : $('textInput').value.trim();   // base：iPad以外は、入力欄の今の文（続きを足すため）
       starting = true;
@@ -422,7 +422,8 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       };
       rec.onerror = function (event) {
         dbg("error: " + event.error);
-        if (event.error === 'no-speech' || event.error === 'aborted') return;   // 終了時の処理（onend）に任せる
+        if (event.error === 'aborted') { if (!latest && !rec._userStop && ctx.restarts < 3){ ctx.restarts++; restartLater(1200);} return; }
+          if (event.error === 'no-speech') return;   // 終了時の処理（onend）に任せる
         if (finished) return;
         let hint = "";
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
@@ -459,9 +460,9 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         killRec(rec);
         clearTimers();
         lastEndAt = Date.now();
-        if (ctx.startRetries < 2) {
+        if (ctx.startRetries < 4) {
           ctx.startRetries++;
-          restartLater(700);
+          restartLater(1500);
           return;
         }
         end();
