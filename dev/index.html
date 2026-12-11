@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk copilot</h2>
+  <h2>AI English Talk copilot3</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -348,7 +348,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       lastRec = rec;
 
       const waitMs = parseInt($('waitSelect').value, 10) || 3000;   // 話し終わりとみなす無音の長さ
-      let latest = "", timer = null, maxTimer = null, watchdog = null, started = false, finished = false;
+      let latest = "", timer = null, maxTimer = null, watchdog = null, started = false, finished = false, heardSpeech=false;
 
       const clearTimers = function () { clearTimeout(timer); clearTimeout(maxTimer); clearTimeout(watchdog); };
       const arm = function (ms) {
@@ -404,7 +404,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       };
 
       rec.onaudiostart = function () { dbg("audiostart"); };
-      rec.onspeechstart = function () { dbg("speechstart（声を検出）"); };
+      rec.onspeechstart = function () { heardSpeech=true; dbg("speechstart（声を検出）"); };
       rec.onstart = function () {
         dbg("start");
         started = true;
@@ -422,7 +422,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       };
       rec.onerror = function (event) {
         dbg("error: " + event.error);
-        if (event.error === 'aborted') { if (!latest && !rec._userStop && ctx.restarts < 3){ ctx.restarts++; restartLater(1200);} return; }
+        if (event.error === 'aborted') { if (!heardSpeech && !rec._userStop && ctx.restarts < 8){ ctx.restarts++; lastEndAt=Date.now(); restartLater(2000);} return; }
           if (event.error === 'no-speech') return;   // 終了時の処理（onend）に任せる
         if (finished) return;
         let hint = "";
@@ -441,11 +441,11 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         rec._ended = true;
         if (finished) return;
         // 何も聞き取れないまま終わった（考えている途中など）：待ち時間の範囲内なら、少し待ってから、自動でもう一度聞き始める
-        if (!latest && !rec._userStop && (Date.now() - ctx.t0) < FIRST_WAIT_MS && ctx.restarts < 6) {
+        if (!latest && !heardSpeech && !rec._userStop && (Date.now() - ctx.t0) < FIRST_WAIT_MS && ctx.restarts < 8) {
           clearTimers();
           ctx.restarts++;
           lastEndAt = Date.now();
-          restartLater(400);
+          restartLater(2000);
           return;
         }
         finish();
