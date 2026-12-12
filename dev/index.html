@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.0</h2>
+  <h2>AI English Talk v2.1</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -524,7 +524,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           $('textInput').value = heard;
           setStatus(IS_IOS
             ? "聞き取り結果：「" + heard + "」 合っていれば［送信］。ちがうときは、もう一度ボタンを押して話し直してね。"
-            : "聞き取り結果：「" + heard + "」 続けて話すときは、もう一度🎤ボタンを押してね（文が足されます）。合っていれば［送信］、ちがうときは［やり直す］。", true);
+            : "聞き取り結果：「" + heard + "」", true);   // iPad以外（Androidなど）は、画面が狭いので、認識した文だけを出す
           refreshButtons();
         } else {
           setStatus("");
