@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.0</h2>
+  <h2>AI English Talk v2.1</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -166,7 +166,7 @@
     // ---- キーボードのマイクのあと、AIの声が小さくなる件の対策（iPadの音声の設定を「再生」に切り替えてから読み上げる）----
     // ---- 読み上げの音量（0〜1。1が最大）：キーボードのマイクのあとは音が小さくなるので、標準の聞き取りのあとを下げて揃える ----
     const VOL_KEYBOARD = 1.0;         // キーボードのマイク（・指で入力）のあとの返答の音量。最大なので、これ以上は上がりません
-    const VOL_STANDARD = 0.6;         // 標準の聞き取り（🎤ボタン）のあとの返答の音量。大きいと感じたら下げる（例 0.6）、小さいと感じたら上げる（例 0.8）
+    const VOL_STANDARD = 0.7;         // 標準の聞き取り（🎤ボタン）のあとの返答の音量。大きいと感じたら下げる（例 0.6）、小さいと感じたら上げる（例 0.8）
     const FIX_KB_VOLUME = true;       // true：試す ／ false：何もしない。効果がなければ false に戻してください
     const NO_VOICE_MS = 6000;         // iPadで、マイクが始まってから、この時間（ミリ秒）たっても声を検出できなければ「反応しない」と判断する
     const NO_VOICE_RETRY = 0;         // 「反応しない」と判断したとき、自動でやり直す回数。実機では、やり直しても反応しなかったので 0（待ち時間が増えるだけ）
@@ -524,7 +524,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           $('textInput').value = heard;
           setStatus(IS_IOS
             ? "聞き取り結果：「" + heard + "」 合っていれば［送信］。ちがうときは、もう一度ボタンを押して話し直してね。"
-            : "聞き取り結果：「" + heard + "」 続けて話すときは、もう一度🎤ボタンを押してね（文が足されます）。合っていれば［送信］、ちがうときは［やり直す］。", true);
+            : "聞き取り結果：「" + heard + "」", true);   // iPad以外（Androidなど）は、画面が狭いので、認識した文だけを出す
           refreshButtons();
         } else {
           setStatus("");
