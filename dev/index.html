@@ -36,14 +36,14 @@
     #topbar { position: sticky; top: 0; z-index: 20; background: #f0f4f8; padding: 6px 0 2px; }
     details#settings[open] .settings-body { max-height: 55vh; overflow-y: auto; }
     .hidden { display: none !important; }
-      .kbd-guide { display: none; background: #e6f4ea; color: #137333; border: 1px solid #137333; border-radius: 6px; padding: 6px 8px; margin: 4px 0; font-size: 14px; font-weight: bold; }
+    .notice-box { display: none; background: #e6f4ea; color: #137333; border: 1px solid #137333; border-radius: 6px; padding: 6px 8px; margin: 4px 0; font-size: 14px; font-weight: bold; white-space: pre-wrap; }   /* 先生からのひとこと（設定シートの「生徒へのひとこと」） */
+    .notice-box.show { display: block; }
     .kbd-first #textInput { border: 2px solid #137333; font-size: 18px; padding: 12px; }
-    .kbd-first .kbd-guide { display: block; }
     .attn { outline: 3px solid #137333; outline-offset: 1px; }
   </style>
 </head>
 <body>
-  <h2>AI English Talk 16</h2>
+  <h2>AI English Talk v2.0</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -141,7 +141,7 @@
       <div class="msg ai">Hello! Let's talk in English!</div>
     </div>
     <div id="status"></div>
-    <div class="kbd-guide">⌨️ 話すとき：🎤ボタン（または下の入力欄）をタップ → キーボードの 🎤 で話す。続けて話すとき・🎤ボタンが反応しないときは、キーボードの 🎤 を使ってね。</div>
+    <div id="noticeBox" class="notice-box"></div>
     <pre id="dbg" class="hidden" style="font-size:11px; max-height:130px; overflow:auto; background:#fff; border:1px solid #ccc; padding:4px; margin:4px 0; white-space:pre-wrap;"></pre>
     <button id="micBtn" class="primary" onclick="startListening()">🎤 押して英語で話す</button>
     <div class="text-box">
@@ -246,6 +246,31 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         .catch(function () { $('whoBox').classList.add('hidden'); });
     }
 
+    // 先生からのひとこと：設定シートの「生徒へのひとこと」を、授業の開始時に読んで、薄緑のブロックに出す（空欄なら出さない）
+    let lastNoticeAt = 0;   // 最後にひとことを取りに行った時刻
+    function loadNotice() {
+      lastNoticeAt = Date.now();
+      const box = $('noticeBox');
+      fetch(GAS_URL, { method: 'POST', body: JSON.stringify({ action: "notice", studentInfo: studentInfo, passCode: passCode }) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          const t = (d && d.text) ? String(d.text).trim() : "";
+          if (t) { box.textContent = "📢 " + t; box.classList.add('show'); }   // textContent：文字として表示（HTMLとしては扱わない）
+          else { box.textContent = ""; box.classList.remove('show'); }
+        })
+        .catch(function () {});   // 通信に失敗したときは、今出ているひとことをそのままにする
+    }
+
+    // 画面が前面に戻ったとき（Safariのタブを開き直したとき・ホームから戻ったとき）に、ひとことを取り直す。授業を始めたあとだけ。5秒以内の連続は無視する
+    const NOTICE_REFRESH_GAP_MS = 5000;
+    function refreshNotice() {
+      if (!studentInfo) return;                                           // まだ授業を始めていない
+      if (Date.now() - lastNoticeAt < NOTICE_REFRESH_GAP_MS) return;      // 取ったばかり
+      loadNotice();
+    }
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refreshNotice(); });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) refreshNotice(); });   // 戻る操作などで、前のページがそのまま復元されたとき
+
     function startLesson() {
       const pass = $('passInput').value.trim();
       let cls = $('gradeSelect').value + $('classSelect').value;     // 例「1年3組」
@@ -270,6 +295,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       unlockSpeech();   // ボタンを押した操作の中で音声を有効化（iPad対策）
       refreshButtons();
       if (kbOnlyOn()) focusInput();   // キーボード固定のときは、入力欄にフォーカスを入れる
+      loadNotice();                   // 先生からのひとことを表示
       try { fetch(GAS_URL, { mode: 'no-cors' }); } catch (e) {}   // GASを先に起こして、最初の返事を速くする
     }
 
