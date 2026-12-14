@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.1 -1.0</h2>
+  <h2>AI English Talk v2.1 -2.0</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -748,10 +748,12 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       cancelAutoSend();
       editedByKey = false;
       input.value = "";
-      input.blur();   // キーボードを閉じる（音声入力も終わる）。毎回同じ動きにするため
+      input.readOnly = true;   // 実験：入力できない状態にして、音声入力を終わらせる
+      input.blur();            // キーボードを閉じる
+      setTimeout(function () { input.readOnly = false; }, 500);   // 0.5秒後に元に戻す
       processUserMessage(text);
     }
-
+    
     // ---------- GASへ送信 ----------
     function processUserMessage(text) {
       usedSinceSend = false;   // 送信したら、次の🎤は標準の音声認識を使う
