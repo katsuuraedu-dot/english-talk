@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.1 -4.0</h2>
+  <h2>AI English Talk v2.1 -5.0</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -168,7 +168,7 @@
     const VOL_KEYBOARD = 1.0;         // キーボードのマイク（・指で入力）のあとの返答の音量。最大なので、これ以上は上がりません
     const VOL_STANDARD = 0.7;         // 標準の聞き取り（🎤ボタン）のあとの返答の音量。大きいと感じたら下げる（例 0.6）、小さいと感じたら上げる（例 0.8）
     const FIX_KB_VOLUME = true;       // true：試す ／ false：何もしない。効果がなければ false に戻してください
-    const KB_PLAYBACK_WAIT_MS = 500; //Co キーボード入力後、AIの読み上げを始めるまでの追加待機時間
+    const KB_PLAYBACK_WAIT_MS = 0; //Co キーボード入力後、AIの読み上げを始めるまでの追加待機時間
     // 　　さらに、次の3つの対策を足しました。それぞれ true / false で入り切りできます（効かないものは false にしてください）。
     // 　　どれも「キーボードのマイクのあと」の返答だけに働きます。標準の🎤ボタンのあとの返答には、何もしません。
     // 　　&debug=1 のログに「音量対策 …」と出るので、どの対策が働いたか確認できます。
