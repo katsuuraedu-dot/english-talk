@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.1 -5</h2>
+  <h2>AI English Talk v2.1 Copilot</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -168,6 +168,7 @@
     const VOL_KEYBOARD = 1.0;         // キーボードのマイク（・指で入力）のあとの返答の音量。最大なので、これ以上は上がりません
     const VOL_STANDARD = 0.7;         // 標準の聞き取り（🎤ボタン）のあとの返答の音量。大きいと感じたら下げる（例 0.6）、小さいと感じたら上げる（例 0.8）
     const FIX_KB_VOLUME = true;       // true：試す ／ false：何もしない。効果がなければ false に戻してください
+    const KB_PLAYBACK_WAIT_MS = 500; //Co キーボード入力後、AIの読み上げを始めるまでの追加待機時間
     // 　　さらに、次の3つの対策を足しました。それぞれ true / false で入り切りできます（効かないものは false にしてください）。
     // 　　どれも「キーボードのマイクのあと」の返答だけに働きます。標準の🎤ボタンのあとの返答には、何もしません。
     // 　　&debug=1 のログに「音量対策 …」と出るので、どの対策が働いたか確認できます。
@@ -994,12 +995,21 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       if (!englishPart) { finishCb(); return; }
 
       const ss = window.speechSynthesis;
-      // iPad対策：cancel()の直後にspeak()すると音が出ないことがあるので、再生中のときだけcancelして少し待つ
-      const wasBusy = ss.speaking || ss.pending;
-      if (wasBusy) ss.cancel();
 
-      setTimeout(function () {
-        if (ss.paused) ss.resume();
+        // iPad対策：再生中の音声がある場合だけ停止する
+        const wasBusy = ss.speaking || ss.pending;
+        if (wasBusy) ss.cancel();
+
+        // キーボードマイク使用後だけ、音声再生モードの安定を待つ
+        // 標準音声認識の場合は従来どおり
+        const playbackWait =
+          (IS_IOS && FIX_KB_VOLUME && inputSrc === 'kb')
+            ? KB_PLAYBACK_WAIT_MS
+            : 0;
+
+        setTimeout(function () {
+          if (ss.paused) ss.resume(); 
+     
         const sentences = englishPart.match(/[^.!?]+[.!?]?/g) || [englishPart];
         dbg("tts 開始 " + sentences.length + "文");   // あとの「tts end」の数と同じなら、最後まで読めている
         currentUtterances = [];
@@ -1018,7 +1028,8 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
           ss.speak(u);
         });
-      }, wasBusy ? 150 : 0);
+      
+      }, (wasBusy ? 150 : 0) + playbackWait);
     }
     $('kbOnlyToggle').addEventListener('change', function () {
       refreshButtons();
