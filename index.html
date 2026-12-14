@@ -317,7 +317,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       const ids = ['autoSpeakToggle', 'confirmToggle', 'autoSendToggle', 'waitSelect', 'speedSelect', 'contSelect', 'kbOnlyToggle'];
       ids.forEach(function (id) {
         const el = $(id); if (!el) return;
-        const key = (id === 'kbOnlyToggle') ? 'opt_kbOnlyToggle_v2' : 'opt_' + id;   // キーボード固定は、初期値を「オン」に変えたので、保存の名前を新しくした（以前の設定は引き継がない）
+        const key = (id === 'kbOnlyToggle') ? 'opt_kbOnlyToggle_v3' : 'opt_' + id;   // キーボード固定は、初期値を「オン」に変えたので、保存の名前を新しくした（以前の設定は引き継がない）
         try {
           const v = localStorage.getItem(key);
           if (v !== null) { if (el.type === 'checkbox') el.checked = (v === '1'); else el.value = v; }
