@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.1 -5.0</h2>
+  <h2>AI English Talk v2.1 -6.0</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -739,7 +739,6 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         setTimeout(function () { try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }, 300);
       });
     })();
-
 function sendText() {
       const input = $('textInput');
       const text = input.value.trim();
@@ -749,14 +748,27 @@ function sendText() {
       editedByKey = false;
       input.value = "";
       input.blur();
+
+      // マイク終了時に戻ってくる文字を消し、二重送信のカウントダウンも止める
+      const clearInput = function () {
+        if (autoSendTimer) { cancelAutoSend(); setStatus(""); }
+        input.value = "";
+        refreshButtons();
+      };
+
+      // 重要：一度フォーカスを戻すと音声入力が終了する（しないとAIの声が小さくなる）。消さないこと
       setTimeout(function () {
-        input.focus();                                   // フォーカスを戻して、音声入力を終わらせる
-        setTimeout(function () { input.blur(); }, 500);  // 0.5秒後にキーボードを閉じる
+        input.focus();
+        setTimeout(function () {
+          input.blur();
+          clearInput();
+          setTimeout(clearInput, 500);   // 遅れて戻ってくる場合に備える
+        }, 500);
       }, 300);
+
       processUserMessage(text);
     }
-    
-    
+      
     // ---------- GASへ送信 ----------
     function processUserMessage(text) {
       usedSinceSend = false;   // 送信したら、次の🎤は標準の音声認識を使う
