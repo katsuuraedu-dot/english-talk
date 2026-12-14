@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.1</h2>
+  <h2>AI English Talk v2.2 test</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -168,6 +168,15 @@
     const VOL_KEYBOARD = 1.0;         // キーボードのマイク（・指で入力）のあとの返答の音量。最大なので、これ以上は上がりません
     const VOL_STANDARD = 0.7;         // 標準の聞き取り（🎤ボタン）のあとの返答の音量。大きいと感じたら下げる（例 0.6）、小さいと感じたら上げる（例 0.8）
     const FIX_KB_VOLUME = true;       // true：試す ／ false：何もしない。効果がなければ false に戻してください
+    // 　　さらに、次の3つの対策を足しました。それぞれ true / false で入り切りできます（効かないものは false にしてください）。
+    // 　　どれも「キーボードのマイクのあと」の返答だけに働きます。標準の🎤ボタンのあとの返答には、何もしません。
+    // 　　&debug=1 のログに「音量対策 …」と出るので、どの対策が働いたか確認できます。
+    const KB_WAIT_BEFORE_SPEAK = true;     // 対策1：true＝読み上げを始める前に少し待つ ／ false＝待たない
+    const KB_WAIT_MS = 700;                // 　　　待つ時間（ミリ秒）。足りなければ 1000〜1500 に増やす。長いほど、返答の声が出るのが遅れます
+    const KB_SILENT_AUDIO = true;          // 対策2：true＝読み上げの直前に、無音の音を一瞬流して、音声を「再生」の状態にする ／ false＝流さない
+    const KB_SILENT_AUDIO_MS = 400;        // 　　　無音を流す時間（ミリ秒）。足りなければ 600〜800 に増やす
+    const KB_DUMMY_SPEECH = true;          // 対策3：true＝本番の前に、音量0の読み上げを1回はさむ ／ false＝はさまない
+    const KB_DUMMY_MAX_MS = 800;           // 　　　音量0の読み上げが終わるのを待つ最大時間（ミリ秒）。これを過ぎたら本番を始めます
     const NO_VOICE_MS = 6000;         // iPadで、マイクが始まってから、この時間（ミリ秒）たっても声を検出できなければ「反応しない」と判断する
     const NO_VOICE_RETRY = 0;         // 「反応しない」と判断したとき、自動でやり直す回数。実機では、やり直しても反応しなかったので 0（待ち時間が増えるだけ）
     // 実機のログでは、「AIの返答のあとの最初の🎤」は21回中21回成功し、「送信しないまま続けて押した🎤（押し直し）」は8回中8回失敗しました。
@@ -880,6 +889,34 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       u.lang = 'en-US';
       window.speechSynthesis.speak(u);
       unlocked = true;
+      unlockSilentAudio();
+    }
+
+    // 対策2用：無音の短い音（WAV）を、その場で作る。ボタンを押した操作の中で一度だけ再生して、あとから自動で流せるようにする
+    let silentAudioEl = null;
+    function getSilentAudio() {
+      if (silentAudioEl) return silentAudioEl;
+      try {
+        const rate = 8000, n = rate;   // 1秒ぶんの無音（8bit・モノラル）
+        const buf = new Uint8Array(44 + n);
+        const dv = new DataView(buf.buffer);
+        const wr = function (o, str) { for (let i = 0; i < str.length; i++) buf[o + i] = str.charCodeAt(i); };
+        wr(0, 'RIFF'); dv.setUint32(4, 36 + n, true); wr(8, 'WAVE'); wr(12, 'fmt ');
+        dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+        dv.setUint32(24, rate, true); dv.setUint32(28, rate, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true);
+        wr(36, 'data'); dv.setUint32(40, n, true);
+        for (let i = 0; i < n; i++) buf[44 + i] = 128;   // 8bitの無音は128
+        silentAudioEl = new Audio(URL.createObjectURL(new Blob([buf], { type: 'audio/wav' })));
+        silentAudioEl.loop = true;
+        silentAudioEl.volume = 1;
+      } catch (e) { silentAudioEl = null; dbg("無音音声を作れません " + e.message); }
+      return silentAudioEl;
+    }
+    function unlockSilentAudio() {
+      if (!KB_SILENT_AUDIO) return;
+      const a = getSilentAudio();
+      if (!a) return;
+      try { const pr = a.play(); if (pr && pr.then) pr.then(function () { a.pause(); }).catch(function (e) { dbg("無音音声 unlock失敗 " + e.name); }); else a.pause(); } catch (e) {}
     }
 
     function stopSpeaking() {
@@ -891,6 +928,39 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     // onDone：読み上げが終わったら（終わらなかったときも）、少しあけて呼ぶ関数
     function speakText(text, onDone) {
+      // キーボードのマイクのあと（iPad）だけ、読み上げの前に音量対策をはさむ
+      if (!(onDone && IS_IOS && inputSrc === 'kb' && FIX_KB_VOLUME && (KB_WAIT_BEFORE_SPEAK || KB_SILENT_AUDIO || KB_DUMMY_SPEECH))) { speakTextCore(text, onDone); return; }
+      let started = false;
+      const go = function () { if (started) return; started = true; speakTextCore(text, onDone); };
+      const step3 = function () {   // 対策3：音量0の読み上げ
+        if (!KB_DUMMY_SPEECH || !('speechSynthesis' in window)) { go(); return; }
+        try {
+          const ss = window.speechSynthesis;
+          const d = new SpeechSynthesisUtterance('a');
+          d.volume = 0; d.lang = 'en-US';
+          if (enVoice) d.voice = enVoice;
+          d.onend = function () { dbg("音量対策 3 音量0の読み上げ終了"); go(); };
+          d.onerror = function () { go(); };
+          dbg("音量対策 3 音量0の読み上げ");
+          ss.speak(d);
+          setTimeout(go, KB_DUMMY_MAX_MS);
+        } catch (e) { go(); }
+      };
+      const step2 = function () {   // 対策2：無音を一瞬流す
+        if (!KB_SILENT_AUDIO) { step3(); return; }
+        const a = getSilentAudio();
+        if (!a) { step3(); return; }
+        try {
+          setAudioSession('playback');
+          const pr = a.play();
+          dbg("音量対策 2 無音を流す " + KB_SILENT_AUDIO_MS + "ms");
+          const after = function () { setTimeout(function () { try { a.pause(); a.currentTime = 0; } catch (e) {} step3(); }, KB_SILENT_AUDIO_MS); };
+          if (pr && pr.then) pr.then(after).catch(function (e) { dbg("無音音声 失敗 " + e.name); step3(); }); else after();
+        } catch (e) { step3(); }
+      };
+      if (KB_WAIT_BEFORE_SPEAK) { dbg("音量対策 1 " + KB_WAIT_MS + "ms待つ"); setTimeout(step2, KB_WAIT_MS); } else step2();
+    }
+    function speakTextCore(text, onDone) {
       let doneCalled = false;
       const finishCb = function () {
         if (doneCalled) return;
