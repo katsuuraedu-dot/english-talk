@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.1 Copilot</h2>
+  <h2>AI English Talk v2.1 -0</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -113,7 +113,7 @@
           </label>
         </div>
         <div class="speech-bar">
-          <label><input id="kbOnlyToggle" type="checkbox" checked> いつもキーボードの🎤で話す（標準の聞き取りは使わない）</label>
+          <label><input id="kbOnlyToggle" type="checkbox" いつもキーボードの🎤で話す（標準の聞き取りは使わない）</label>
         </div>
         <div style="font-size:12px; color:#555; padding:0 2px 8px;">※ 標準の聞き取りは、話が約2秒とぎれると自動で終わります（iPadの仕様）。上の「待ち時間」は、「長め」とキーボードの🎤のときに使われます。</div>
         <div class="speech-bar">
@@ -168,11 +168,10 @@
     const VOL_KEYBOARD = 1.0;         // キーボードのマイク（・指で入力）のあとの返答の音量。最大なので、これ以上は上がりません
     const VOL_STANDARD = 0.7;         // 標準の聞き取り（🎤ボタン）のあとの返答の音量。大きいと感じたら下げる（例 0.6）、小さいと感じたら上げる（例 0.8）
     const FIX_KB_VOLUME = true;       // true：試す ／ false：何もしない。効果がなければ false に戻してください
-    const KB_PLAYBACK_WAIT_MS = 500; //Co キーボード入力後、AIの読み上げを始めるまでの追加待機時間
     // 　　さらに、次の3つの対策を足しました。それぞれ true / false で入り切りできます（効かないものは false にしてください）。
     // 　　どれも「キーボードのマイクのあと」の返答だけに働きます。標準の🎤ボタンのあとの返答には、何もしません。
     // 　　&debug=1 のログに「音量対策 …」と出るので、どの対策が働いたか確認できます。
-    const KB_WAIT_BEFORE_SPEAK = true;     // 対策1：true＝読み上げを始める前に少し待つ ／ false＝待たない
+    const KB_WAIT_BEFORE_SPEAK = false;     // 対策1：true＝読み上げを始める前に少し待つ ／ false＝待たない
     const KB_WAIT_MS = 3000;               // 　　　待つ時間（ミリ秒）。足りなければ 1000〜1500 に増やす。長いほど、返答の声が出るのが遅れます
     const KB_SILENT_AUDIO = false;         // 対策2：true＝読み上げの直前に、無音の音を一瞬流して、音声を「再生」の状態にする ／ false＝流さない
     const KB_SILENT_AUDIO_MS = 400;        // 　　　無音を流す時間（ミリ秒）。足りなければ 600〜800 に増やす
@@ -317,7 +316,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       const ids = ['autoSpeakToggle', 'confirmToggle', 'autoSendToggle', 'waitSelect', 'speedSelect', 'contSelect', 'kbOnlyToggle'];
       ids.forEach(function (id) {
         const el = $(id); if (!el) return;
-        const key = (id === 'kbOnlyToggle') ? 'opt_kbOnlyToggle_v2' : 'opt_' + id;   // キーボード固定は、初期値を「オン」に変えたので、保存の名前を新しくした（以前の設定は引き継がない）
+        const key = (id === 'kbOnlyToggle') ? 'opt_kbOnlyToggle_v3' : 'opt_' + id;   // キーボード固定は、初期値を「オン」に変えたので、保存の名前を新しくした（以前の設定は引き継がない）
         try {
           const v = localStorage.getItem(key);
           if (v !== null) { if (el.type === 'checkbox') el.checked = (v === '1'); else el.value = v; }
@@ -995,21 +994,12 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       if (!englishPart) { finishCb(); return; }
 
       const ss = window.speechSynthesis;
+      // iPad対策：cancel()の直後にspeak()すると音が出ないことがあるので、再生中のときだけcancelして少し待つ
+      const wasBusy = ss.speaking || ss.pending;
+      if (wasBusy) ss.cancel();
 
-        // iPad対策：再生中の音声がある場合だけ停止する
-        const wasBusy = ss.speaking || ss.pending;
-        if (wasBusy) ss.cancel();
-
-        // キーボードマイク使用後だけ、音声再生モードの安定を待つ
-        // 標準音声認識の場合は従来どおり
-        const playbackWait =
-          (IS_IOS && FIX_KB_VOLUME && inputSrc === 'kb')
-            ? KB_PLAYBACK_WAIT_MS
-            : 0;
-
-        setTimeout(function () {
-          if (ss.paused) ss.resume(); 
-     
+      setTimeout(function () {
+        if (ss.paused) ss.resume();
         const sentences = englishPart.match(/[^.!?]+[.!?]?/g) || [englishPart];
         dbg("tts 開始 " + sentences.length + "文");   // あとの「tts end」の数と同じなら、最後まで読めている
         currentUtterances = [];
@@ -1028,8 +1018,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
           ss.speak(u);
         });
-      
-      }, (wasBusy ? 150 : 0) + playbackWait);
+      }, wasBusy ? 150 : 0);
     }
     $('kbOnlyToggle').addEventListener('change', function () {
       refreshButtons();
