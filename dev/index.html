@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.2 -1</h2>
+  <h2>AI English Talk v2.1 -3</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -172,10 +172,12 @@
     // 　　どれも「キーボードのマイクのあと」の返答だけに働きます。標準の🎤ボタンのあとの返答には、何もしません。
     // 　　&debug=1 のログに「音量対策 …」と出るので、どの対策が働いたか確認できます。
     const KB_WAIT_BEFORE_SPEAK = true;     // 対策1：true＝読み上げを始める前に少し待つ ／ false＝待たない
-    const KB_WAIT_MS = 700;                // 　7　　待つ時間（ミリ秒）。足りなければ 1000〜1500 に増やす。長いほど、返答の声が出るのが遅れます
+    const KB_WAIT_MS = 700;                // 　　　待つ時間（ミリ秒）。足りなければ 1000〜1500 に増やす。長いほど、返答の声が出るのが遅れます
     const KB_SILENT_AUDIO = true;          // 対策2：true＝読み上げの直前に、無音の音を一瞬流して、音声を「再生」の状態にする ／ false＝流さない
-    const KB_SILENT_AUDIO_MS = 400;        // 　4　　無音を流す時間（ミリ秒）。足りなければ 600〜800 に増やす
+    const KB_SILENT_AUDIO_MS = 400;        // 　　　無音を流す時間（ミリ秒）。足りなければ 600〜800 に増やす
     const KB_DUMMY_SPEECH = true;          // 対策3：true＝本番の前に、音量0の読み上げを1回はさむ ／ false＝はさまない
+    // 　　実機ログ(2026-12-14)：1回目は音が戻り、続けての2回目は小さいままでした。2回目の前に、読み上げのあと音声の設定を「auto」へ戻していたことが原因かもしれません。
+    const KB_KEEP_PLAYBACK = true;         // 対策4：true＝キーボードのマイクの会話中は、音声の設定を「再生」のままにして、autoへ戻さない（標準の🎤を使うときだけ戻す） ／ false＝これまでどおり、読み上げのあとautoへ戻す
     const KB_DUMMY_MAX_MS = 800;           // 　　　音量0の読み上げが終わるのを待つ最大時間（ミリ秒）。これを過ぎたら本番を始めます
     const NO_VOICE_MS = 6000;         // iPadで、マイクが始まってから、この時間（ミリ秒）たっても声を検出できなければ「反応しない」と判断する
     const NO_VOICE_RETRY = 0;         // 「反応しない」と判断したとき、自動でやり直す回数。実機では、やり直しても反応しなかったので 0（待ち時間が増えるだけ）
@@ -441,7 +443,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       // 聞き取り中にもう一度タップ＝「話し終わった」
       if (currentRec) { currentRec._userStop = true; stopRec(currentRec); return; }
       if (busy || starting) return;
-      setAudioSession('auto');
+      if (!KB_KEEP_PLAYBACK) setAudioSession('auto');
       if (kbOnlyOn() || (IS_IOS && REDO_USES_KEYBOARD && usedSinceSend)) {      // キーボードのマイクへ（ボタンを押した操作の中で入力欄を開く）
         stopSpeaking();
         cancelAutoSend();
@@ -482,6 +484,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     // 1回分の聞き取り。声が出る前に終わってしまったとき（考え中）は、自動でやり直して待ち続ける
     function runSession(ctx) {
+      setAudioSession('auto');   // 標準の聞き取りを始めるときは、必ず元（auto）に戻す
       const rec = new SR();   // iPad対策：押すたびに新しいオブジェクトを作る
       rec.lang = 'en-US';
       rec.interimResults = true;     // 話している途中の文字も受け取る
@@ -883,6 +886,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
     // iPad対策：ボタンを押した操作の中で、無音の発話を1回だけ流して音声を有効化する
     let unlocked = false;
     function unlockSpeech() {
+      if (unlocked && !silentAudioEl) unlockSilentAudio();   // 画面を離れて無音の音を片づけたあと、送信のたびに作り直す
       if (unlocked || !('speechSynthesis' in window)) return;
       const u = new SpeechSynthesisUtterance(' ');
       u.volume = 0;
@@ -892,6 +896,16 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
       unlockSilentAudio();
     }
 
+    // 画面ロックや別のアプリへ移ったときに、無音の音と音声の設定を片づける（ロック画面にプレーヤーが出るのを防ぐ）
+    const RELEASE_AUDIO_ON_HIDE = true;   // true：片づける ／ false：何もしない
+    document.addEventListener('visibilitychange', function () {
+      if (!RELEASE_AUDIO_ON_HIDE || !document.hidden) return;
+      try {
+        if (silentAudioEl) { silentAudioEl.pause(); silentAudioEl.removeAttribute('src'); silentAudioEl.load(); silentAudioEl = null; }
+        if (navigator.audioSession) { navigator.audioSession.type = 'auto'; audioSessionForced = false; }
+        dbg("画面を離れたので、音声を片づけました");
+      } catch (e) {}
+    });
     // 対策2用：無音の短い音（WAV）を、その場で作る。ボタンを押した操作の中で一度だけ再生して、あとから自動で流せるようにする
     let silentAudioEl = null;
     function getSilentAudio() {
@@ -967,6 +981,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
         doneCalled = true;
         if (onDone) setTimeout(onDone, 300);   // 読み上げが終わって、音声の設定が戻ってから
       };
+      try { if (navigator.audioSession) dbg("audioSession type=" + navigator.audioSession.type + " state=" + navigator.audioSession.state + " 入力=" + inputSrc); } catch (e) {}
       if (FIX_KB_VOLUME && inputSrc === 'kb') setAudioSession('playback');   // キーボードのマイクのあと：音量が小さくなるのを防ぐ
       if (!('speechSynthesis' in window) || !text) {
         setStatus("このブラウザは読み上げに対応していません。");
@@ -996,7 +1011,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
           u.volume = (inputSrc === 'kb') ? VOL_KEYBOARD : VOL_STANDARD;   // 入力のしかたで音量を変えて、聞こえ方を揃える
           u.rate = speechRate();   // 速さは ⚙設定の「読み上げの速さ」（SPEED_SLOW / SPEED_NORMAL / SPEED_FAST）
           if (enVoice) u.voice = enVoice;
-          u.onend = function () { dbg("tts end"); recSinceTts = false; if (!ss.speaking && !ss.pending) setAudioSession('auto'); if (isLast) finishCb(); };
+          u.onend = function () { dbg("tts end"); recSinceTts = false; if (!ss.speaking && !ss.pending && !(KB_KEEP_PLAYBACK && IS_IOS && inputSrc === 'kb')) setAudioSession('auto'); if (isLast) finishCb(); };
           u.onerror = function (e) { dbg("tts error: " + e.error); if (isLast) finishCb(); if (e.error === "interrupted" || e.error === "canceled") return; setStatus("読み上げエラー(" + e.error + ")"); };   // 🎤を押して読み上げを止めたときの中断は、エラーにしない
           currentUtterances.push(u);   // 参照を保持して途中で消えないようにする
           ss.speak(u);
