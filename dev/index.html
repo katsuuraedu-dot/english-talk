@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.1 -4</h2>
+  <h2>AI English Talk v2.1 -5</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -172,12 +172,12 @@
     // 　　どれも「キーボードのマイクのあと」の返答だけに働きます。標準の🎤ボタンのあとの返答には、何もしません。
     // 　　&debug=1 のログに「音量対策 …」と出るので、どの対策が働いたか確認できます。
     const KB_WAIT_BEFORE_SPEAK = true;     // 対策1：true＝読み上げを始める前に少し待つ ／ false＝待たない
-    const KB_WAIT_MS = 4000;                // 　　　待つ時間（ミリ秒）。足りなければ 1000〜1500 に増やす。長いほど、返答の声が出るのが遅れます
-    const KB_SILENT_AUDIO = true;          // 対策2：true＝読み上げの直前に、無音の音を一瞬流して、音声を「再生」の状態にする ／ false＝流さない
+    const KB_WAIT_MS = 3000;               // 　　　待つ時間（ミリ秒）。足りなければ 1000〜1500 に増やす。長いほど、返答の声が出るのが遅れます
+    const KB_SILENT_AUDIO = false;         // 対策2：true＝読み上げの直前に、無音の音を一瞬流して、音声を「再生」の状態にする ／ false＝流さない
     const KB_SILENT_AUDIO_MS = 400;        // 　　　無音を流す時間（ミリ秒）。足りなければ 600〜800 に増やす
-    const KB_DUMMY_SPEECH = true;          // 対策3：true＝本番の前に、音量0の読み上げを1回はさむ ／ false＝はさまない
+    const KB_DUMMY_SPEECH = false;         // 対策3：true＝本番の前に、音量0の読み上げを1回はさむ ／ false＝はさまない
     // 　　実機ログ(2026-12-14)：1回目は音が戻り、続けての2回目は小さいままでした。2回目の前に、読み上げのあと音声の設定を「auto」へ戻していたことが原因かもしれません。
-    const KB_KEEP_PLAYBACK = true;         // 対策4：true＝キーボードのマイクの会話中は、音声の設定を「再生」のままにして、autoへ戻さない（標準の🎤を使うときだけ戻す） ／ false＝これまでどおり、読み上げのあとautoへ戻す
+    const KB_KEEP_PLAYBACK = false;        // 対策4：true＝キーボードのマイクの会話中は、音声の設定を「再生」のままにして、autoへ戻さない（標準の🎤を使うときだけ戻す） ／ false＝これまでどおり、読み上げのあとautoへ戻す
     const KB_DUMMY_MAX_MS = 800;           // 　　　音量0の読み上げが終わるのを待つ最大時間（ミリ秒）。これを過ぎたら本番を始めます
     const NO_VOICE_MS = 6000;         // iPadで、マイクが始まってから、この時間（ミリ秒）たっても声を検出できなければ「反応しない」と判断する
     const NO_VOICE_RETRY = 0;         // 「反応しない」と判断したとき、自動でやり直す回数。実機では、やり直しても反応しなかったので 0（待ち時間が増えるだけ）
@@ -224,6 +224,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
     let passCode = "";
     let currentUtterances = [];
     let busy = false;            // AIの返事を待っている間 true
+    let lastKbInputAt = 0;       // キーボード（マイク）から最後に文字が入った時刻（音量の調査用）
     let inputSrc = 'sr';         // 直前の入力のしかた：'sr'＝標準の音声認識 ／ 'kb'＝キーボード（マイクを含む）
 
     const $ = function (id) { return document.getElementById(id); };
@@ -713,7 +714,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
 
     (function setupInput() {
       const t = $('textInput');
-      t.addEventListener('input', function () { inputSrc = 'kb'; });   // 指・キーボードのマイクで入った文字（標準の認識は、値を直接入れるのでここは通らない）
+      t.addEventListener('input', function () { inputSrc = 'kb'; lastKbInputAt = Date.now(); });   // 指・キーボードのマイクで入った文字（標準の認識は、値を直接入れるのでここは通らない）
       t.addEventListener('input', refreshButtons);   // iPad以外：入力欄に文があるときは、ボタンを「続きを話す」にする
       t.addEventListener('input', function () {
         if (!t.value.trim()) { cancelAutoSend(); editedByKey = false; return; }
@@ -897,7 +898,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
     }
 
     // 画面ロックや別のアプリへ移ったときに、無音の音と音声の設定を片づける（ロック画面にプレーヤーが出るのを防ぐ）
-    const RELEASE_AUDIO_ON_HIDE = true;   // true：片づける ／ false：何もしない
+    const RELEASE_AUDIO_ON_HIDE = false;  // true：片づける ／ false：何もしない
     document.addEventListener('visibilitychange', function () {
       if (!RELEASE_AUDIO_ON_HIDE || !document.hidden) return;
       try {
@@ -944,6 +945,7 @@ const SPEECH_START_DELAY = IS_IOS ? 800 : 0;
     function speakText(text, onDone) {
       // キーボードのマイクのあと（iPad）だけ、読み上げの前に音量対策をはさむ
       if (!(onDone && IS_IOS && inputSrc === 'kb' && FIX_KB_VOLUME && (KB_WAIT_BEFORE_SPEAK || KB_SILENT_AUDIO || KB_DUMMY_SPEECH))) { speakTextCore(text, onDone); return; }
+      dbg("キーボード入力の最後から " + ((Date.now() - lastKbInputAt) / 1000).toFixed(1) + "秒");
       let started = false;
       const go = function () { if (started) return; started = true; speakTextCore(text, onDone); };
       const step3 = function () {   // 対策3：音量0の読み上げ
