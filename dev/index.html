@@ -43,7 +43,7 @@
   </style>
 </head>
 <body>
-  <h2>AI English Talk v2.2 test 76</h2>
+  <h2>AI English Talk v2.2 test</h2>
   <div id="frameWarn" class="hidden">⚠ このページは別のページの中（iframe）で開かれているため、マイク（音声認識）が使えません。URLをSafariで直接開いてください。</div>
 
   <div id="setupScreen" class="card">
@@ -172,9 +172,9 @@
     // 　　どれも「キーボードのマイクのあと」の返答だけに働きます。標準の🎤ボタンのあとの返答には、何もしません。
     // 　　&debug=1 のログに「音量対策 …」と出るので、どの対策が働いたか確認できます。
     const KB_WAIT_BEFORE_SPEAK = true;     // 対策1：true＝読み上げを始める前に少し待つ ／ false＝待たない
-    const KB_WAIT_MS = 500;                // 　7　　待つ時間（ミリ秒）。足りなければ 1000〜1500 に増やす。長いほど、返答の声が出るのが遅れます
+    const KB_WAIT_MS = 700;                // 　7　　待つ時間（ミリ秒）。足りなければ 1000〜1500 に増やす。長いほど、返答の声が出るのが遅れます
     const KB_SILENT_AUDIO = true;          // 対策2：true＝読み上げの直前に、無音の音を一瞬流して、音声を「再生」の状態にする ／ false＝流さない
-    const KB_SILENT_AUDIO_MS = 300;        // 　4　　無音を流す時間（ミリ秒）。足りなければ 600〜800 に増やす
+    const KB_SILENT_AUDIO_MS = 400;        // 　4　　無音を流す時間（ミリ秒）。足りなければ 600〜800 に増やす
     const KB_DUMMY_SPEECH = true;          // 対策3：true＝本番の前に、音量0の読み上げを1回はさむ ／ false＝はさまない
     const KB_DUMMY_MAX_MS = 800;           // 　　　音量0の読み上げが終わるのを待つ最大時間（ミリ秒）。これを過ぎたら本番を始めます
     const NO_VOICE_MS = 6000;         // iPadで、マイクが始まってから、この時間（ミリ秒）たっても声を検出できなければ「反応しない」と判断する
